@@ -314,14 +314,22 @@ fun generatePdfData(
 
     paint.textSize = 11f
 
-    fun drawPdfArticleSection(header: String, articles: List<DailyArticleSummary>) {
-        if (articles.isEmpty()) return
-        if (y > 780f) {
+    fun ensurePageSpace(requiredHeight: Float = 20f) {
+        if (y + requiredHeight > 800f) {
             pdfDocument.finishPage(page)
             page = pdfDocument.startPage(pageInfo)
             canvas = page.canvas
             y = 50f
         }
+    }
+
+    fun drawPdfArticleSection(
+        header: String,
+        articles: List<DailyArticleSummary>,
+        showPrice: Boolean = true
+    ) {
+        if (articles.isEmpty()) return
+        ensurePageSpace(35f)
         paint.isFakeBoldText = true
         paint.textSize = 10.5f
         canvas.drawText("   $header", 45f, y, paint)
@@ -329,33 +337,75 @@ fun generatePdfData(
         paint.isFakeBoldText = false
         paint.textSize = 10f
         for (art in articles) {
-            if (y > 800f) {
-                pdfDocument.finishPage(page)
-                page = pdfDocument.startPage(pageInfo)
-                canvas = page.canvas
-                y = 50f
+            ensurePageSpace(18f)
+            val lineText = if (showPrice) {
+                "      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}"
+            } else {
+                "      • ${art.totalQuantity}x ${art.articleName}"
             }
-            canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
+            canvas.drawText(lineText, 50f, y, paint)
             y += 15f
         }
     }
 
     for (day in dailySummaries) {
-        if (y > 780f) {
-            pdfDocument.finishPage(page)
-            page = pdfDocument.startPage(pageInfo)
-            canvas = page.canvas
-            y = 50f
-        }
+        ensurePageSpace(40f)
 
         paint.isFakeBoldText = true
         paint.textSize = 12f
-        canvas.drawText("Datum: ${day.dateString}  (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)})", 40f, y, paint)
+        canvas.drawText(
+            "Datum: ${day.dateString}  (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)} | Artikel gesamt: ${day.dayTotalQuantity})",
+            40f,
+            y,
+            paint
+        )
         y += 18f
 
         drawPdfArticleSection("[Im Haus - 19% USt.]", day.inHouseArticles)
         drawPdfArticleSection("[Zum Mitnehmen - 7% USt.]", day.takeawayArticles)
         drawPdfArticleSection("[Ohne Umsatzsteuer - 0%]", day.noVatArticles)
+        drawPdfArticleSection("[Verkaufte Artikel an diesem Tag]", day.articles, showPrice = false)
+
+        val dayVat = day.vatBreakdown
+        if (dayVat.inHouseGross > 0.0 || dayVat.takeawayGross > 0.0) {
+            ensurePageSpace(55f)
+            paint.isFakeBoldText = true
+            paint.textSize = 10f
+            canvas.drawText("   Steuern an diesem Tag:", 45f, y, paint)
+            y += 14f
+            paint.isFakeBoldText = false
+            if (dayVat.inHouseGross > 0.0) {
+                ensurePageSpace(16f)
+                canvas.drawText(
+                    "      • 19% USt.: ${formatPrice(dayVat.inHouseGross)} (Netto: ${formatPrice(dayVat.inHouseNet)} | MwSt: ${formatPrice(dayVat.inHouseVat)})",
+                    50f,
+                    y,
+                    paint
+                )
+                y += 14f
+            }
+            if (dayVat.takeawayGross > 0.0) {
+                ensurePageSpace(16f)
+                canvas.drawText(
+                    "      • 7% USt.: ${formatPrice(dayVat.takeawayGross)} (Netto: ${formatPrice(dayVat.takeawayNet)} | MwSt: ${formatPrice(dayVat.takeawayVat)})",
+                    50f,
+                    y,
+                    paint
+                )
+                y += 14f
+            }
+            ensurePageSpace(16f)
+            paint.isFakeBoldText = true
+            canvas.drawText(
+                "      • Summe Tag Netto / MwSt: Netto: ${formatPrice(dayVat.totalNet)} | MwSt: ${formatPrice(dayVat.totalVat)}",
+                50f,
+                y,
+                paint
+            )
+            paint.isFakeBoldText = false
+            y += 14f
+        }
+
         y += 10f
     }
 
@@ -373,24 +423,41 @@ fun generateCsvData(
 ): ByteArray {
     val sb = StringBuilder()
     sb.append("\uFEFF")
-    sb.append("Datum;Verzehrart;Artikel;Verkaufte Menge;Artikel-Umsatz;Tages-Gesamtumsaetze\n")
+    sb.append("Datum;Verzehrart;Artikel;Verkaufte Menge;Artikel-Umsatz;Tages-Gesamtmenge;Tages-Gesamtumsaetze\n")
 
     for (day in dailySummaries) {
         val dateStr = day.dateString
+        val dayQty = day.dayTotalQuantity
         val dayRev = formatPrice(day.dayTotalRevenue)
 
-        fun appendCsvArticles(taxLabel: String, articles: List<DailyArticleSummary>) {
+        fun appendCsvArticles(
+            taxLabel: String,
+            articles: List<DailyArticleSummary>,
+            showPrice: Boolean = true
+        ) {
             for (art in articles) {
                 val artName = art.articleName.replace(";", ",")
                 val qty = art.totalQuantity
-                val artRev = formatPrice(art.totalRevenue)
-                sb.append("$dateStr;$taxLabel;$artName;$qty;$artRev;$dayRev\n")
+                val artRev = if (showPrice) formatPrice(art.totalRevenue) else ""
+                sb.append("$dateStr;$taxLabel;$artName;$qty;$artRev;$dayQty;$dayRev\n")
             }
         }
 
         appendCsvArticles("Im Haus (19%)", day.inHouseArticles)
         appendCsvArticles("Zum Mitnehmen (7%)", day.takeawayArticles)
         appendCsvArticles("Ohne Umsatzsteuer (0%)", day.noVatArticles)
+        appendCsvArticles("Verkaufte Artikel an diesem Tag (Gesamt)", day.articles, showPrice = false)
+
+        val dayVat = day.vatBreakdown
+        if (dayVat.inHouseGross > 0.0 || dayVat.takeawayGross > 0.0) {
+            if (dayVat.inHouseGross > 0.0) {
+                sb.append("$dateStr;Steuern Tag (19% USt.);;Brutto: ${formatPrice(dayVat.inHouseGross)};Netto: ${formatPrice(dayVat.inHouseNet)};MwSt: ${formatPrice(dayVat.inHouseVat)};\n")
+            }
+            if (dayVat.takeawayGross > 0.0) {
+                sb.append("$dateStr;Steuern Tag (7% USt.);;Brutto: ${formatPrice(dayVat.takeawayGross)};Netto: ${formatPrice(dayVat.takeawayNet)};MwSt: ${formatPrice(dayVat.takeawayVat)};\n")
+            }
+            sb.append("$dateStr;Steuern Tag Summe;;Brutto: ${formatPrice(dayVat.totalGross)};Netto: ${formatPrice(dayVat.totalNet)};MwSt: ${formatPrice(dayVat.totalVat)};\n")
+        }
     }
 
     sb.append("\nSteuerliche Aufschlüsselung;\n")
@@ -409,21 +476,25 @@ fun generateJsonData(
     totalRevenue: Double,
     vatBreakdown: VatBreakdown
 ): ByteArray {
+    fun vatToJsonObject(vat: VatBreakdown): JSONObject {
+        val vatObj = JSONObject()
+        vatObj.put("inHouseGross", vat.inHouseGross)
+        vatObj.put("inHouseNet", vat.inHouseNet)
+        vatObj.put("inHouseVat", vat.inHouseVat)
+        vatObj.put("takeawayGross", vat.takeawayGross)
+        vatObj.put("takeawayNet", vat.takeawayNet)
+        vatObj.put("takeawayVat", vat.takeawayVat)
+        vatObj.put("totalGross", vat.totalGross)
+        vatObj.put("totalNet", vat.totalNet)
+        vatObj.put("totalVat", vat.totalVat)
+        return vatObj
+    }
+
     val root = JSONObject()
     root.put("appName", "Kassenapp")
     root.put("exportTimestamp", System.currentTimeMillis())
     root.put("totalRevenue", totalRevenue)
-
-    val vatObj = JSONObject()
-    vatObj.put("inHouseGross", vatBreakdown.inHouseGross)
-    vatObj.put("inHouseNet", vatBreakdown.inHouseNet)
-    vatObj.put("inHouseVat", vatBreakdown.inHouseVat)
-    vatObj.put("takeawayGross", vatBreakdown.takeawayGross)
-    vatObj.put("takeawayNet", vatBreakdown.takeawayNet)
-    vatObj.put("takeawayVat", vatBreakdown.takeawayVat)
-    vatObj.put("totalNet", vatBreakdown.totalNet)
-    vatObj.put("totalVat", vatBreakdown.totalVat)
-    root.put("vatBreakdown", vatObj)
+    root.put("vatBreakdown", vatToJsonObject(vatBreakdown))
 
     fun articlesToJsonArray(articles: List<DailyArticleSummary>): JSONArray {
         val arr = JSONArray()
@@ -442,6 +513,8 @@ fun generateJsonData(
         val dayObj = JSONObject()
         dayObj.put("date", day.dateString)
         dayObj.put("dayTotalRevenue", day.dayTotalRevenue)
+        dayObj.put("dayTotalQuantity", day.dayTotalQuantity)
+        dayObj.put("vatBreakdown", vatToJsonObject(day.vatBreakdown))
         dayObj.put("articles", articlesToJsonArray(day.articles))
         dayObj.put("inHouseArticles", articlesToJsonArray(day.inHouseArticles))
         dayObj.put("takeawayArticles", articlesToJsonArray(day.takeawayArticles))
@@ -1450,12 +1523,12 @@ fun SideMenuSheet(
                                             .padding(end = 8.dp)
                                     ) {
                                         Text(
-                                            text = "USt.-Overlay vor Artikeln",
+                                            text = "USt.-Einschalten",
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Ein: Overlay (19% / 7%) vor erstem Artikel • Aus: Ohne USt. (0%)",
+                                            text = "Ein: Overlay (19% / 7%)\nAus: Ohne USt. (0%)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )

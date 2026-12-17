@@ -266,7 +266,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         transactions.add(0, newTransaction)
         saveTransactions()
         cartItems.clear()
-        selectedDiningOption = null
         return true
     }
 
@@ -386,7 +385,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearCart() {
         cartItems.clear()
-        selectedDiningOption = null
     }
 
     fun addCatalogItem(name: String, price: Double) {

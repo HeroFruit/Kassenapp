@@ -1,4 +1,4 @@
-# Kassenapp 🛒
+# Kassenapp USt🛒
 
 Eine moderne, effiziente und benutzerfreundliche Kassenanwendung für Android, entwickelt mit **Jetpack Compose** und **Material 3**.
 

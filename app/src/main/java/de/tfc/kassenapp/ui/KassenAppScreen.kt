@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Close
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -72,6 +74,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -100,6 +103,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
+import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.viewmodel.KassenViewModel
@@ -128,9 +132,54 @@ data class DailySalesSummary(
     val dateString: String,
     val dayTimestamp: Long,
     val articles: List<DailyArticleSummary>,
+    val inHouseArticles: List<DailyArticleSummary>,
+    val takeawayArticles: List<DailyArticleSummary>,
     val dayTotalRevenue: Double,
-    val dayTotalQuantity: Int
+    val dayTotalQuantity: Int,
+    val vatBreakdown: VatBreakdown
 )
+
+data class VatBreakdown(
+    val inHouseGross: Double,
+    val inHouseNet: Double,
+    val inHouseVat: Double,
+    val takeawayGross: Double,
+    val takeawayNet: Double,
+    val takeawayVat: Double,
+    val totalGross: Double,
+    val totalNet: Double,
+    val totalVat: Double
+)
+
+fun calculateVatBreakdown(transactions: List<Transaction>): VatBreakdown {
+    val inHouseTxs = transactions.filter { it.diningOption == DiningOption.IN_HOUSE }
+    val takeawayTxs = transactions.filter { it.diningOption == DiningOption.TAKEAWAY }
+
+    val inHouseGross = inHouseTxs.sumOf { it.totalAmount }
+    val takeawayGross = takeawayTxs.sumOf { it.totalAmount }
+
+    val inHouseNet = inHouseGross / 1.19
+    val inHouseVat = inHouseGross - inHouseNet
+
+    val takeawayNet = takeawayGross / 1.07
+    val takeawayVat = takeawayGross - takeawayNet
+
+    val totalGross = inHouseGross + takeawayGross
+    val totalNet = inHouseNet + takeawayNet
+    val totalVat = inHouseVat + takeawayVat
+
+    return VatBreakdown(
+        inHouseGross = inHouseGross,
+        inHouseNet = inHouseNet,
+        inHouseVat = inHouseVat,
+        takeawayGross = takeawayGross,
+        takeawayNet = takeawayNet,
+        takeawayVat = takeawayVat,
+        totalGross = totalGross,
+        totalNet = totalNet,
+        totalVat = totalVat
+    )
+}
 
 fun formatPrice(price: Double): String {
     return String.format(Locale.GERMAN, "%.2f €", price)
@@ -149,35 +198,47 @@ fun getDailySalesSummaries(transactions: List<Transaction>): List<DailySalesSumm
     }
 
     return groupedByDay.map { (dateStr, dayTxList) ->
-        val articleMap = mutableMapOf<String, Pair<Int, Double>>()
-
-        for (tx in dayTxList) {
-            for (item in tx.items) {
-                val current = articleMap.getOrDefault(item.name, Pair(0, 0.0))
-                val newQty = current.first + item.quantity
-                val newRev = current.second + (item.price * item.quantity)
-                articleMap[item.name] = Pair(newQty, newRev)
+        fun extractArticles(txList: List<Transaction>): List<DailyArticleSummary> {
+            val map = mutableMapOf<String, Pair<Int, Double>>()
+            for (tx in txList) {
+                for (item in tx.items) {
+                    val current = map.getOrDefault(item.name, Pair(0, 0.0))
+                    val newQty = current.first + item.quantity
+                    val newRev = current.second + (item.price * item.quantity)
+                    map[item.name] = Pair(newQty, newRev)
+                }
             }
+            return map.map { (name, pair) ->
+                DailyArticleSummary(
+                    articleName = name,
+                    totalQuantity = pair.first,
+                    totalRevenue = pair.second
+                )
+            }.sortedByDescending { it.totalQuantity }
         }
 
-        val articleSummaries = articleMap.map { (name, pair) ->
-            DailyArticleSummary(
-                articleName = name,
-                totalQuantity = pair.first,
-                totalRevenue = pair.second
-            )
-        }.sortedByDescending { it.totalQuantity }
+        val allArticles = extractArticles(dayTxList)
+
+        val inHouseTxList = dayTxList.filter { it.diningOption == DiningOption.IN_HOUSE }
+        val inHouseArticles = extractArticles(inHouseTxList)
+
+        val takeawayTxList = dayTxList.filter { it.diningOption == DiningOption.TAKEAWAY }
+        val takeawayArticles = extractArticles(takeawayTxList)
 
         val dayTotalRev = dayTxList.sumOf { it.totalAmount }
-        val dayTotalQty = articleSummaries.sumOf { it.totalQuantity }
+        val dayTotalQty = allArticles.sumOf { it.totalQuantity }
         val maxTimestamp = dayTxList.maxOfOrNull { it.timestamp } ?: 0L
+        val dayVatBreakdown = calculateVatBreakdown(dayTxList)
 
         DailySalesSummary(
             dateString = dateStr,
             dayTimestamp = maxTimestamp,
-            articles = articleSummaries,
+            articles = allArticles,
+            inHouseArticles = inHouseArticles,
+            takeawayArticles = takeawayArticles,
             dayTotalRevenue = dayTotalRev,
-            dayTotalQuantity = dayTotalQty
+            dayTotalQuantity = dayTotalQty,
+            vatBreakdown = dayVatBreakdown
         )
     }.sortedByDescending { it.dayTimestamp }
 }
@@ -186,30 +247,36 @@ fun exportStatisticsToDownloads(
     context: Context,
     format: ExportFormat,
     dailySummaries: List<DailySalesSummary>,
-    totalRevenue: Double
+    totalRevenue: Double,
+    transactions: List<Transaction>
 ): String? {
     val timeStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.GERMAN).format(Date())
+    val vatBreakdown = calculateVatBreakdown(transactions)
 
     return when (format) {
         ExportFormat.PDF -> {
             val fileName = "kassenapp_statistik_$timeStr.pdf"
-            val pdfBytes = generatePdfData(dailySummaries, totalRevenue)
+            val pdfBytes = generatePdfData(dailySummaries, totalRevenue, vatBreakdown)
             saveToDownloads(context, fileName, "application/pdf", pdfBytes)
         }
         ExportFormat.EXCEL_CSV -> {
             val fileName = "kassenapp_statistik_$timeStr.csv"
-            val csvBytes = generateCsvData(dailySummaries, totalRevenue)
+            val csvBytes = generateCsvData(dailySummaries, totalRevenue, vatBreakdown)
             saveToDownloads(context, fileName, "text/csv", csvBytes)
         }
         ExportFormat.NATIVE_JSON -> {
             val fileName = "kassenapp_statistik_$timeStr.json"
-            val jsonBytes = generateJsonData(dailySummaries, totalRevenue)
+            val jsonBytes = generateJsonData(dailySummaries, totalRevenue, vatBreakdown)
             saveToDownloads(context, fileName, "application/json", jsonBytes)
         }
     }
 }
 
-fun generatePdfData(dailySummaries: List<DailySalesSummary>, totalRevenue: Double): ByteArray {
+fun generatePdfData(
+    dailySummaries: List<DailySalesSummary>,
+    totalRevenue: Double,
+    vatBreakdown: VatBreakdown
+): ByteArray {
     val pdfDocument = PdfDocument()
     val pageInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
     var page = pdfDocument.startPage(pageInfo)
@@ -226,12 +293,18 @@ fun generatePdfData(dailySummaries: List<DailySalesSummary>, totalRevenue: Doubl
     val dateStr = SimpleDateFormat("dd.MM.yyyy HH:mm:ss", Locale.GERMAN).format(Date())
     canvas.drawText("Erstellt am: $dateStr", 40f, 70f, paint)
 
-    paint.textSize = 14f
+    paint.textSize = 13f
     paint.isFakeBoldText = true
-    canvas.drawText("Gesamteinnahmen: ${formatPrice(totalRevenue)}", 40f, 95f, paint)
+    canvas.drawText("Gesamteinnahmen (Brutto): ${formatPrice(totalRevenue)}", 40f, 95f, paint)
+
+    paint.textSize = 10f
+    paint.isFakeBoldText = false
+    canvas.drawText("  • Im Haus (19% USt.): Brutto ${formatPrice(vatBreakdown.inHouseGross)} | Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)}", 40f, 115f, paint)
+    canvas.drawText("  • Zum Mitnehmen (7% USt.): Brutto ${formatPrice(vatBreakdown.takeawayGross)} | Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)}", 40f, 130f, paint)
+    canvas.drawText("  • Summe Netto: ${formatPrice(vatBreakdown.totalNet)} | Summe MwSt: ${formatPrice(vatBreakdown.totalVat)}", 40f, 145f, paint)
 
     paint.textSize = 11f
-    var y = 130f
+    var y = 175f
 
     for (day in dailySummaries) {
         if (y > 780f) {
@@ -242,23 +315,48 @@ fun generatePdfData(dailySummaries: List<DailySalesSummary>, totalRevenue: Doubl
         }
 
         paint.isFakeBoldText = true
-        paint.textSize = 13f
+        paint.textSize = 12f
         canvas.drawText("Datum: ${day.dateString}  (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)})", 40f, y, paint)
-        y += 20f
+        y += 18f
 
-        paint.isFakeBoldText = false
-        paint.textSize = 11f
-        for (art in day.articles) {
-            if (y > 800f) {
-                pdfDocument.finishPage(page)
-                page = pdfDocument.startPage(pageInfo)
-                canvas = page.canvas
-                y = 50f
+        if (day.inHouseArticles.isNotEmpty()) {
+            paint.isFakeBoldText = true
+            paint.textSize = 10.5f
+            canvas.drawText("   [Im Haus - 19% USt.]", 45f, y, paint)
+            y += 15f
+            paint.isFakeBoldText = false
+            paint.textSize = 10f
+            for (art in day.inHouseArticles) {
+                if (y > 800f) {
+                    pdfDocument.finishPage(page)
+                    page = pdfDocument.startPage(pageInfo)
+                    canvas = page.canvas
+                    y = 50f
+                }
+                canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
+                y += 15f
             }
-            canvas.drawText("   • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
-            y += 16f
         }
-        y += 12f
+
+        if (day.takeawayArticles.isNotEmpty()) {
+            paint.isFakeBoldText = true
+            paint.textSize = 10.5f
+            canvas.drawText("   [Zum Mitnehmen - 7% USt.]", 45f, y, paint)
+            y += 15f
+            paint.isFakeBoldText = false
+            paint.textSize = 10f
+            for (art in day.takeawayArticles) {
+                if (y > 800f) {
+                    pdfDocument.finishPage(page)
+                    page = pdfDocument.startPage(pageInfo)
+                    canvas = page.canvas
+                    y = 50f
+                }
+                canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
+                y += 15f
+            }
+        }
+        y += 10f
     }
 
     pdfDocument.finishPage(page)
@@ -268,31 +366,62 @@ fun generatePdfData(dailySummaries: List<DailySalesSummary>, totalRevenue: Doubl
     return outputStream.toByteArray()
 }
 
-fun generateCsvData(dailySummaries: List<DailySalesSummary>, totalRevenue: Double): ByteArray {
+fun generateCsvData(
+    dailySummaries: List<DailySalesSummary>,
+    totalRevenue: Double,
+    vatBreakdown: VatBreakdown
+): ByteArray {
     val sb = StringBuilder()
     sb.append("\uFEFF")
-    sb.append("Datum;Artikel;Verkaufte Menge;Artikel-Umsatz;Tages-Gesamtumsaetze\n")
+    sb.append("Datum;Verzehrart;Artikel;Verkaufte Menge;Artikel-Umsatz;Tages-Gesamtumsaetze\n")
 
     for (day in dailySummaries) {
-        for (art in day.articles) {
-            val dateStr = day.dateString
+        val dateStr = day.dateString
+        val dayRev = formatPrice(day.dayTotalRevenue)
+
+        for (art in day.inHouseArticles) {
             val artName = art.articleName.replace(";", ",")
             val qty = art.totalQuantity
             val artRev = formatPrice(art.totalRevenue)
-            val dayRev = formatPrice(day.dayTotalRevenue)
-            sb.append("$dateStr;$artName;$qty;$artRev;$dayRev\n")
+            sb.append("$dateStr;Im Haus (19%);$artName;$qty;$artRev;$dayRev\n")
+        }
+
+        for (art in day.takeawayArticles) {
+            val artName = art.articleName.replace(";", ",")
+            val qty = art.totalQuantity
+            val artRev = formatPrice(art.totalRevenue)
+            sb.append("$dateStr;Zum Mitnehmen (7%);$artName;$qty;$artRev;$dayRev\n")
         }
     }
 
-    sb.append("\nGesamteinnahmen: ${formatPrice(totalRevenue)}\n")
+    sb.append("\nSteuerliche Aufschlüsselung;\n")
+    sb.append("Im Haus (19% USt.);Brutto: ${formatPrice(vatBreakdown.inHouseGross)};Netto: ${formatPrice(vatBreakdown.inHouseNet)};MwSt: ${formatPrice(vatBreakdown.inHouseVat)}\n")
+    sb.append("Zum Mitnehmen (7% USt.);Brutto: ${formatPrice(vatBreakdown.takeawayGross)};Netto: ${formatPrice(vatBreakdown.takeawayNet)};MwSt: ${formatPrice(vatBreakdown.takeawayVat)}\n")
+    sb.append("Gesamteinnahmen;Brutto: ${formatPrice(totalRevenue)};Netto: ${formatPrice(vatBreakdown.totalNet)};MwSt: ${formatPrice(vatBreakdown.totalVat)}\n")
+
     return sb.toString().toByteArray(Charsets.UTF_8)
 }
 
-fun generateJsonData(dailySummaries: List<DailySalesSummary>, totalRevenue: Double): ByteArray {
+fun generateJsonData(
+    dailySummaries: List<DailySalesSummary>,
+    totalRevenue: Double,
+    vatBreakdown: VatBreakdown
+): ByteArray {
     val root = JSONObject()
     root.put("appName", "Kassenapp")
     root.put("exportTimestamp", System.currentTimeMillis())
     root.put("totalRevenue", totalRevenue)
+
+    val vatObj = JSONObject()
+    vatObj.put("inHouseGross", vatBreakdown.inHouseGross)
+    vatObj.put("inHouseNet", vatBreakdown.inHouseNet)
+    vatObj.put("inHouseVat", vatBreakdown.inHouseVat)
+    vatObj.put("takeawayGross", vatBreakdown.takeawayGross)
+    vatObj.put("takeawayNet", vatBreakdown.takeawayNet)
+    vatObj.put("takeawayVat", vatBreakdown.takeawayVat)
+    vatObj.put("totalNet", vatBreakdown.totalNet)
+    vatObj.put("totalVat", vatBreakdown.totalVat)
+    root.put("vatBreakdown", vatObj)
 
     val daysArr = JSONArray()
     for (day in dailySummaries) {
@@ -381,6 +510,9 @@ fun KassenAppScreen(
                     CatalogGridSection(
                         items = viewModel.catalogItems,
                         articleSquareScale = viewModel.articleSquareScale,
+                        isVatOverlayVisible = viewModel.isVatOverlayVisible,
+                        onSelectDiningOption = { option -> viewModel.selectDiningOption(option) },
+                        onDismissVatOverlay = { viewModel.closeVatOverlay() },
                         onItemClick = { item -> viewModel.addToCart(item) },
                         onItemLongClick = { item -> itemForContextMenuId = item.id },
                         onAddNewItemClick = { showAddItemDialog = true },
@@ -399,6 +531,8 @@ fun KassenAppScreen(
                     CartSection(
                         cartItems = viewModel.cartItems,
                         totalPrice = viewModel.totalPrice,
+                        selectedDiningOption = viewModel.selectedDiningOption,
+                        onOpenVatOverlay = { viewModel.openVatOverlay() },
                         onRemoveOne = { cartItem -> viewModel.removeFromCart(cartItem) },
                         onRemoveEntireLine = { cartItem -> viewModel.removeEntireLineFromCart(cartItem) },
                         onCheckoutNextCustomer = { viewModel.checkoutNextCustomer() },
@@ -421,6 +555,9 @@ fun KassenAppScreen(
                     CatalogGridSection(
                         items = viewModel.catalogItems,
                         articleSquareScale = viewModel.articleSquareScale,
+                        isVatOverlayVisible = viewModel.isVatOverlayVisible,
+                        onSelectDiningOption = { option -> viewModel.selectDiningOption(option) },
+                        onDismissVatOverlay = { viewModel.closeVatOverlay() },
                         onItemClick = { item -> viewModel.addToCart(item) },
                         onItemLongClick = { item -> itemForContextMenuId = item.id },
                         onAddNewItemClick = { showAddItemDialog = true },
@@ -439,6 +576,8 @@ fun KassenAppScreen(
                     CartSection(
                         cartItems = viewModel.cartItems,
                         totalPrice = viewModel.totalPrice,
+                        selectedDiningOption = viewModel.selectedDiningOption,
+                        onOpenVatOverlay = { viewModel.openVatOverlay() },
                         onRemoveOne = { cartItem -> viewModel.removeFromCart(cartItem) },
                         onRemoveEntireLine = { cartItem -> viewModel.removeEntireLineFromCart(cartItem) },
                         onCheckoutNextCustomer = { viewModel.checkoutNextCustomer() },
@@ -461,12 +600,14 @@ fun KassenAppScreen(
         )
     }
 
-    // Seitenmenü Sheet
+    // Seitenmenü Fenster
     if (showSideMenu) {
         SideMenuSheet(
             themeMode = viewModel.themeMode,
             uiScale = viewModel.uiScale,
             articleSquareScale = viewModel.articleSquareScale,
+            showVatOverlayEnabled = viewModel.showVatOverlayEnabled,
+            onToggleVatOverlayEnabled = { viewModel.toggleVatOverlayEnabled(it) },
             onThemeModeChange = { viewModel.updateThemeMode(it) },
             onUiScaleChange = { viewModel.updateUiScale(it) },
             onArticleSquareScaleChange = { viewModel.updateArticleSquareScale(it) },
@@ -484,7 +625,9 @@ fun KassenAppScreen(
             totalRevenue = viewModel.totalRevenue,
             catalogItems = viewModel.catalogItems,
             onDeleteDay = { dateStr -> viewModel.deleteDayFromStatistics(dateStr) },
-            onUpdateDayArticles = { dateStr, articles -> viewModel.updateDayArticlesInStatistics(dateStr, articles) },
+            onUpdateDayArticles = { dateStr, inHouseArticles, takeawayArticles ->
+                viewModel.updateDayArticlesInStatistics(dateStr, inHouseArticles, takeawayArticles)
+            },
             onDismiss = { showStatisticsDialog = false }
         )
     }
@@ -636,6 +779,1757 @@ fun KassenAppScreen(
     }
 }
 
+@Composable
+fun CatalogGridSection(
+    items: List<CatalogItem>,
+    articleSquareScale: Float,
+    isVatOverlayVisible: Boolean,
+    onSelectDiningOption: (DiningOption) -> Unit,
+    onDismissVatOverlay: () -> Unit,
+    onItemClick: (CatalogItem) -> Unit,
+    onItemLongClick: (CatalogItem) -> Unit,
+    onAddNewItemClick: () -> Unit,
+    onOpenSideMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Artikel",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                IconButton(onClick = onOpenSideMenu) {
+                    Icon(
+                        imageVector = Icons.Default.Menu,
+                        contentDescription = "Menü öffnen",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            val minCardSize = 100.dp * articleSquareScale
+
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = minCardSize),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                items(items, key = { it.id }) { item ->
+                    ItemSquareCard(
+                        item = item,
+                        scale = articleSquareScale,
+                        onClick = { onItemClick(item) },
+                        onLongClick = { onItemLongClick(item) }
+                    )
+                }
+                item(key = "add_new_item_square") {
+                    AddItemSquareCard(
+                        scale = articleSquareScale,
+                        onClick = onAddNewItemClick
+                    )
+                }
+            }
+        }
+
+        // Steuern-Overlay STRIKT NUR über dem Artikel-Grid
+        if (isVatOverlayVisible) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.7f),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismissVatOverlay
+                    )
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth(0.9f)
+                            .padding(16.dp)
+                            .clickable(enabled = false) {}
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                text = "Verzehrart wählen",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Bitte wählen Sie die Steuerklasse für diese Bestellung:",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Button(
+                                onClick = { onSelectDiningOption(DiningOption.IN_HOUSE) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = "Im Haus (19% USt.)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Button(
+                                onClick = { onSelectDiningOption(DiningOption.TAKEAWAY) },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Text(
+                                    text = "Zum Mitnehmen (7% USt.)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            TextButton(onClick = onDismissVatOverlay) {
+                                Text("Abbrechen")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ItemSquareCard(
+    item: CatalogItem,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    scale: Float = 1.0f
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape((12 * scale).dp))
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding((8 * scale).dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = (16 * scale).sp
+                ),
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = (4 * scale).dp)
+            )
+
+            Surface(
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                shape = RoundedCornerShape((8 * scale).dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = formatPrice(item.price),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontSize = (14 * scale).sp
+                    ),
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(
+                        vertical = (4 * scale).dp,
+                        horizontal = (2 * scale).dp
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun AddItemSquareCard(
+    scale: Float = 1.0f,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedCard(
+        onClick = onClick,
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
+        ),
+        shape = RoundedCornerShape((12 * scale).dp),
+        modifier = modifier.aspectRatio(1f)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding((8 * scale).dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = "Artikel hinzufügen",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size((36 * scale).dp)
+            )
+            Spacer(modifier = Modifier.height((4 * scale).dp))
+            Text(
+                text = "+ Artikel",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontSize = (14 * scale).sp
+                ),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center
+            )
+        }
+    }
+}
+
+@Composable
+fun CartSection(
+    cartItems: List<CartItem>,
+    totalPrice: Double,
+    selectedDiningOption: DiningOption?,
+    onOpenVatOverlay: () -> Unit,
+    onRemoveOne: (CartItem) -> Unit,
+    onRemoveEntireLine: (CartItem) -> Unit,
+    onCheckoutNextCustomer: () -> Unit,
+    onOpenChangeCalculator: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Warenkorb",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+
+            Button(
+                onClick = onCheckoutNextCustomer,
+                enabled = cartItems.isNotEmpty(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PersonAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Nächster Kunde", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+        // USt.-Badges im Warenkorb
+        Surface(
+            color = when (selectedDiningOption) {
+                DiningOption.IN_HOUSE -> MaterialTheme.colorScheme.primaryContainer
+                DiningOption.TAKEAWAY -> MaterialTheme.colorScheme.secondaryContainer
+                null -> MaterialTheme.colorScheme.surfaceVariant
+            },
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ReceiptLong,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = selectedDiningOption?.formattedLabel ?: "Verzehrart wählen",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenVatOverlay,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Text("Ändern", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        if (cartItems.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Warenkorb ist leer\nKlicke auf einen Artikel",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(cartItems, key = { it.item.id }) { cartItem ->
+                    CartItemRow(
+                        cartItem = cartItem,
+                        onRemoveOne = { onRemoveOne(cartItem) },
+                        onRemoveEntireLine = { onRemoveEntireLine(cartItem) }
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+        Card(
+            onClick = {
+                if (cartItems.isNotEmpty()) {
+                    onOpenChangeCalculator()
+                }
+            },
+            enabled = cartItems.isNotEmpty(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Gesamtpreis",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                    )
+                    if (cartItems.isNotEmpty()) {
+                        Text(
+                            text = "Rückgeldrechner",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                Text(
+                    text = formatPrice(totalPrice),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun CartItemRow(
+    cartItem: CartItem,
+    onRemoveOne: () -> Unit,
+    onRemoveEntireLine: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 4.dp)
+            ) {
+                Text(
+                    text = "${cartItem.quantity}x ${cartItem.item.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${formatPrice(cartItem.item.price)} / Stk.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                text = formatPrice(cartItem.totalPrice),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FilledTonalIconButton(
+                    onClick = onRemoveOne,
+                    modifier = Modifier
+                        .width(42.dp)
+                        .height(36.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Ein Stück entfernen",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onRemoveEntireLine,
+                    modifier = Modifier
+                        .width(42.dp)
+                        .height(36.dp),
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Zeile entfernen",
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SideMenuSheet(
+    themeMode: ThemeMode,
+    uiScale: Float,
+    articleSquareScale: Float,
+    showVatOverlayEnabled: Boolean,
+    onToggleVatOverlayEnabled: (Boolean) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onUiScaleChange: (Float) -> Unit,
+    onArticleSquareScaleChange: (Float) -> Unit,
+    onOpenStatistics: () -> Unit,
+    onClearArticlesClick: () -> Unit,
+    onClearStatisticsClick: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                ),
+            contentAlignment = Alignment.CenterEnd
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.85f)
+                    .widthIn(max = 400.dp)
+                    .clickable(enabled = false) {}
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(vertical = 12.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Settings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Menü",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            IconButton(onClick = onDismiss) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Schließen"
+                                )
+                            }
+                        }
+
+                        HorizontalDivider()
+                    }
+
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Erscheinungsbild",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = themeMode == ThemeMode.SYSTEM,
+                                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
+                                        label = { Text("System") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilterChip(
+                                        selected = themeMode == ThemeMode.LIGHT,
+                                        onClick = { onThemeModeChange(ThemeMode.LIGHT) },
+                                        label = { Text("Hell") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilterChip(
+                                        selected = themeMode == ThemeMode.DARK,
+                                        onClick = { onThemeModeChange(ThemeMode.DARK) },
+                                        label = { Text("Dunkel") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "USt.-Overlay vor Artikeln",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = "Öffnet Overlay (19% / 7%) vor dem ersten Hinzufügen",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = showVatOverlayEnabled,
+                                        onCheckedChange = onToggleVatOverlayEnabled
+                                    )
+                                }
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "UI-Skalierung",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = String.format(Locale.GERMAN, "%.1fx", uiScale),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = uiScale,
+                                    onValueChange = onUiScaleChange,
+                                    valueRange = 1.0f..2.0f,
+                                    steps = 9,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Artikelquadrat-Skalierung",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = String.format(Locale.GERMAN, "%.1fx", articleSquareScale),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = articleSquareScale,
+                                    onValueChange = onArticleSquareScaleChange,
+                                    valueRange = 1.0f..2.0f,
+                                    steps = 9,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenStatistics()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Default.BarChart, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(modifier = Modifier.padding(bottom = 4.dp))
+
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onClearArticlesClick()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RedButtonColor,
+                                contentColor = RedButtonTextColor
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteForever, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Artikel leeren", fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                onDismiss()
+                                onClearStatisticsClick()
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = RedButtonColor,
+                                contentColor = RedButtonTextColor
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Statistik leeren", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StatisticsDialog(
+    transactions: List<Transaction>,
+    totalRevenue: Double,
+    catalogItems: List<CatalogItem>,
+    onDeleteDay: (dateString: String) -> Unit,
+    onUpdateDayArticles: (dateString: String, inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val dailySummaries = getDailySalesSummaries(transactions)
+    val vatBreakdown = calculateVatBreakdown(transactions)
+
+    var showExportDialog by rememberSaveable { mutableStateOf(false) }
+    var dayForContextMenuDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var dayToEditDate by rememberSaveable { mutableStateOf<String?>(null) }
+    var dayToDeleteConfirmDate by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val dayForContextMenu = dailySummaries.find { it.dateString == dayForContextMenuDate }
+    val dayToEdit = dailySummaries.find { it.dateString == dayToEditDate }
+    val dayToDeleteConfirm = dailySummaries.find { it.dateString == dayToDeleteConfirmDate }
+
+    val context = LocalContext.current
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.BarChart,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text("Statistik", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Zurück"
+                            )
+                        }
+                    },
+                    actions = {
+                        Button(
+                            onClick = { showExportDialog = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Export", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxSize()
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "Gesamteinnahmen (Brutto)",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                            )
+                            Text(
+                                text = formatPrice(totalRevenue),
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "${dailySummaries.size} Tage aufgezeichnet",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Steuerliche Aufschlüsselung Karte
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Steuerliche Aufschlüsselung",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("19% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${formatPrice(vatBreakdown.inHouseGross)} (Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)})",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("7% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "${formatPrice(vatBreakdown.takeawayGross)} (Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)})",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
+                        HorizontalDivider()
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Gesamt Netto / MwSt:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Netto: ${formatPrice(vatBreakdown.totalNet)} | MwSt: ${formatPrice(vatBreakdown.totalVat)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                if (dailySummaries.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Noch keine Verkäufe in der Datenbank vorhanden",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(dailySummaries, key = { it.dateString }) { dailySales ->
+                            DailySalesCard(
+                                dailySales = dailySales,
+                                onLongClick = { dayForContextMenuDate = dailySales.dateString }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Kontextmenü-Popup für einen einzelnen Tag
+    dayForContextMenu?.let { day ->
+        AlertDialog(
+            onDismissRequest = { dayForContextMenuDate = null },
+            title = { Text("Tag: ${day.dateString}", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("Tagesumsatz: ${formatPrice(day.dayTotalRevenue)}\n\nWas möchten Sie mit den Daten dieses Tages tun?")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dayToEditDate = day.dateString
+                        dayForContextMenuDate = null
+                    }
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Bearbeiten")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        dayToDeleteConfirmDate = day.dateString
+                        dayForContextMenuDate = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = RedButtonColor)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Tag löschen")
+                }
+            }
+        )
+    }
+
+    // Bestätigung für Tag-Löschen
+    dayToDeleteConfirm?.let { day ->
+        AlertDialog(
+            onDismissRequest = { dayToDeleteConfirmDate = null },
+            title = { Text("Tag aus Statistik löschen") },
+            text = { Text("Möchten Sie alle Verkäufe vom ${day.dateString} (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)}) wirklich aus der Statistik löschen?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteDay(day.dateString)
+                        dayToDeleteConfirmDate = null
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RedButtonColor,
+                        contentColor = RedButtonTextColor
+                    )
+                ) {
+                    Text("Tag löschen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { dayToDeleteConfirmDate = null }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    // Tag bearbeiten Dialog
+    dayToEdit?.let { day ->
+        EditDailySalesDialog(
+            dailySales = day,
+            catalogItems = catalogItems,
+            onDismiss = { dayToEditDate = null },
+            onConfirm = { inHouseArticles, takeawayArticles ->
+                onUpdateDayArticles(day.dateString, inHouseArticles, takeawayArticles)
+                dayToEditDate = null
+            }
+        )
+    }
+
+    if (showExportDialog) {
+        ExportDialog(
+            onDismiss = { showExportDialog = false },
+            onExportSelected = { format ->
+                showExportDialog = false
+                val savedPath = exportStatisticsToDownloads(context, format, dailySummaries, totalRevenue, transactions)
+                if (savedPath != null) {
+                    Toast.makeText(
+                        context,
+                        "Export erfolgreich im Download-Ordner gespeichert:\n$savedPath",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "Fehler beim Exportieren der Datei.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun EditDailySalesDialog(
+    dailySales: DailySalesSummary,
+    catalogItems: List<CatalogItem>,
+    onDismiss: () -> Unit,
+    onConfirm: (inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>) -> Unit
+) {
+    var selectedTab by rememberSaveable { mutableStateOf(DiningOption.IN_HOUSE.name) }
+    var editedInHouseArticles by remember {
+        mutableStateOf(dailySales.inHouseArticles.map { it.copy() })
+    }
+    var editedTakeawayArticles by remember {
+        mutableStateOf(dailySales.takeawayArticles.map { it.copy() })
+    }
+    var showAddCatalogItemDialog by rememberSaveable { mutableStateOf(false) }
+
+    val activeArticles = if (selectedTab == DiningOption.IN_HOUSE.name) editedInHouseArticles else editedTakeawayArticles
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Verkäufe am ${dailySales.dateString} bearbeiten", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 440.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // FilterChips zum Wechseln der Steuerklasse / Verzehrart
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedTab == DiningOption.IN_HOUSE.name,
+                        onClick = { selectedTab = DiningOption.IN_HOUSE.name },
+                        label = { Text("Im Haus (19%)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = selectedTab == DiningOption.TAKEAWAY.name,
+                        onClick = { selectedTab = DiningOption.TAKEAWAY.name },
+                        label = { Text("Mitnehmen (7%)") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                HorizontalDivider()
+
+                if (activeArticles.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (selectedTab == DiningOption.IN_HOUSE.name)
+                                "Keine Artikel 'Im Haus (19%)' für diesen Tag."
+                            else
+                                "Keine Artikel 'Zum Mitnehmen (7%)' für diesen Tag.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(activeArticles, key = { it.articleName }) { article ->
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = article.articleName,
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            text = "${formatPrice(article.totalRevenue)} gesamt",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                val unitPrice = if (article.totalQuantity > 0) article.totalRevenue / article.totalQuantity else 0.0
+                                                val newQty = article.totalQuantity - 1
+                                                val updatedList = if (newQty <= 0) {
+                                                    activeArticles.filter { it.articleName != article.articleName }
+                                                } else {
+                                                    activeArticles.map {
+                                                        if (it.articleName == article.articleName) {
+                                                            it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
+                                                        } else it
+                                                    }
+                                                }
+                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
+                                                    editedInHouseArticles = updatedList
+                                                } else {
+                                                    editedTakeawayArticles = updatedList
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Remove,
+                                                contentDescription = "Ein Stück verringern",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+
+                                        Text(
+                                            text = "${article.totalQuantity}x",
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 4.dp)
+                                        )
+
+                                        IconButton(
+                                            onClick = {
+                                                val unitPrice = if (article.totalQuantity > 0) article.totalRevenue / article.totalQuantity else 0.0
+                                                val newQty = article.totalQuantity + 1
+                                                val updatedList = activeArticles.map {
+                                                    if (it.articleName == article.articleName) {
+                                                        it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
+                                                    } else it
+                                                }
+                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
+                                                    editedInHouseArticles = updatedList
+                                                } else {
+                                                    editedTakeawayArticles = updatedList
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = "Ein Stück hinzufügen",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+
+                                        IconButton(
+                                            onClick = {
+                                                val updatedList = activeArticles.filter { it.articleName != article.articleName }
+                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
+                                                    editedInHouseArticles = updatedList
+                                                } else {
+                                                    editedTakeawayArticles = updatedList
+                                                }
+                                            },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.Close,
+                                                contentDescription = "Artikel entfernen",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalDivider()
+
+                Button(
+                    onClick = { showAddCatalogItemDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (selectedTab == DiningOption.IN_HOUSE.name)
+                            "+ Artikel für 'Im Haus (19%)'"
+                        else
+                            "+ Artikel für 'Mitnehmen (7%)'",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onConfirm(editedInHouseArticles, editedTakeawayArticles)
+                }
+            ) {
+                Text("Speichern")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
+
+    if (showAddCatalogItemDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddCatalogItemDialog = false },
+            title = {
+                Text(
+                    text = if (selectedTab == DiningOption.IN_HOUSE.name)
+                        "Artikel für 'Im Haus (19%)' wählen"
+                    else
+                        "Artikel für 'Mitnehmen (7%)' wählen",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                if (catalogItems.isEmpty()) {
+                    Text("Keine Artikel in der Artikel-Datenbank vorhanden. Bitte legen Sie zuerst Artikel an.")
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                    ) {
+                        items(catalogItems, key = { it.id }) { catItem ->
+                            OutlinedCard(
+                                onClick = {
+                                    val currentList = if (selectedTab == DiningOption.IN_HOUSE.name) editedInHouseArticles else editedTakeawayArticles
+                                    val existing = currentList.find { it.articleName == catItem.name }
+                                    val newList = if (existing != null) {
+                                        val unitPrice = catItem.price
+                                        val newQty = existing.totalQuantity + 1
+                                        currentList.map {
+                                            if (it.articleName == catItem.name) {
+                                                it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
+                                            } else it
+                                        }
+                                    } else {
+                                        currentList + DailyArticleSummary(
+                                            articleName = catItem.name,
+                                            totalQuantity = 1,
+                                            totalRevenue = catItem.price
+                                        )
+                                    }
+
+                                    if (selectedTab == DiningOption.IN_HOUSE.name) {
+                                        editedInHouseArticles = newList
+                                    } else {
+                                        editedTakeawayArticles = newList
+                                    }
+                                    showAddCatalogItemDialog = false
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = catItem.name,
+                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    Text(
+                                        text = formatPrice(catItem.price),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                OutlinedButton(onClick = { showAddCatalogItemDialog = false }) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun DailySalesCard(
+    dailySales: DailySalesSummary,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(
+                onClick = {},
+                onLongClick = onLongClick
+            )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = dailySales.dateString,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${dailySales.dayTotalQuantity} Artikel verkaufte Menge",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text(
+                        text = formatPrice(dailySales.dayTotalRevenue),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider()
+
+            // 1. Artikel "Im Haus (19% USt.)"
+            if (dailySales.inHouseArticles.isNotEmpty()) {
+                Text(
+                    text = "Im Haus (19% USt.):",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 6.dp)
+                ) {
+                    dailySales.inHouseArticles.forEach { article ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${article.totalQuantity}x ${article.articleName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formatPrice(article.totalRevenue),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (dailySales.inHouseArticles.isNotEmpty() && dailySales.takeawayArticles.isNotEmpty()) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+            }
+
+            // 2. Artikel "Zum Mitnehmen (7% USt.)"
+            if (dailySales.takeawayArticles.isNotEmpty()) {
+                Text(
+                    text = "Zum Mitnehmen (7% USt.):",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(start = 6.dp)
+                ) {
+                    dailySales.takeawayArticles.forEach { article ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${article.totalQuantity}x ${article.articleName}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = formatPrice(article.totalRevenue),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            HorizontalDivider()
+
+            // Tagesweise steuerliche Aufschlüsselung
+            val vat = dailySales.vatBreakdown
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "Steuern an diesem Tag:",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (vat.inHouseGross > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("• 19% USt.:", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "${formatPrice(vat.inHouseGross)} (Netto: ${formatPrice(vat.inHouseNet)} | MwSt: ${formatPrice(vat.inHouseVat)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                if (vat.takeawayGross > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("• 7% USt.:", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            "${formatPrice(vat.takeawayGross)} (Netto: ${formatPrice(vat.takeawayNet)} | MwSt: ${formatPrice(vat.takeawayVat)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("• Summe Tag Netto / MwSt:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Netto: ${formatPrice(vat.totalNet)} | MwSt: ${formatPrice(vat.totalVat)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AddEditItemDialog(
+    title: String,
+    initialName: String,
+    initialPrice: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, Double) -> Unit
+) {
+    var name by remember { mutableStateOf(initialName) }
+    var priceText by remember { mutableStateOf(initialPrice) }
+    var isError by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Artikelname") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = {
+                        priceText = it
+                        isError = false
+                    },
+                    label = { Text("Preis in € (z. B. 2,50)") },
+                    singleLine = true,
+                    isError = isError,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (isError) {
+                    Text(
+                        text = "Bitte geben Sie einen gültigen Preis ein.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsedPrice = priceText.replace(",", ".").toDoubleOrNull()
+                    if (name.isNotBlank() && parsedPrice != null && parsedPrice >= 0) {
+                        onConfirm(name.trim(), parsedPrice)
+                    } else {
+                        isError = true
+                    }
+                }
+            ) {
+                Text("Speichern")
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
+}
+
+@Composable
+fun ExportDialog(
+    onDismiss: () -> Unit,
+    onExportSelected: (ExportFormat) -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Statistik exportieren", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("In welchem Format möchten Sie die Verkaufsdaten im Download-Ordner speichern?")
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+
+                OutlinedCard(
+                    onClick = { onExportSelected(ExportFormat.PDF) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("📄 PDF-Dokument (.pdf)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                OutlinedCard(
+                    onClick = { onExportSelected(ExportFormat.EXCEL_CSV) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("📊 Excel / CSV-Tabelle (.csv)", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                OutlinedCard(
+                    onClick = { onExportSelected(ExportFormat.NATIVE_JSON) },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("💾 JSON-Datenbank (.json)", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChangeCalculatorDialog(
@@ -644,7 +2538,9 @@ fun ChangeCalculatorDialog(
     onDismiss: () -> Unit
 ) {
     var givenAmount by rememberSaveable { mutableDoubleStateOf(0.0) }
-    var selectedCounts by remember { mutableStateOf(mapOf<Double, Int>()) }
+    var selectedCounts by rememberSaveable {
+        mutableStateOf(mapOf<Double, Int>())
+    }
 
     val change = givenAmount - totalPrice
     val isEnough = givenAmount >= totalPrice - 0.001
@@ -1008,7 +2904,7 @@ fun ChangeCalculatorDialog(
                                     Column(horizontalAlignment = Alignment.End) {
                                         Text(
                                             text = "Gegeben",
-                                            style = MaterialTheme.typography.labelLarge,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
                                         )
                                         Text(
@@ -1109,1370 +3005,4 @@ fun ChangeCalculatorDialog(
             }
         }
     }
-}
-
-@Composable
-fun CatalogGridSection(
-    items: List<CatalogItem>,
-    articleSquareScale: Float,
-    onItemClick: (CatalogItem) -> Unit,
-    onItemLongClick: (CatalogItem) -> Unit,
-    onAddNewItemClick: () -> Unit,
-    onOpenSideMenu: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Artikel",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-
-            IconButton(onClick = onOpenSideMenu) {
-                Icon(
-                    imageVector = Icons.Default.Menu,
-                    contentDescription = "Menü öffnen",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-
-        val minCardSize = 100.dp * articleSquareScale
-
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = minCardSize),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            items(items, key = { it.id }) { item ->
-                ItemSquareCard(
-                    item = item,
-                    scale = articleSquareScale,
-                    onClick = { onItemClick(item) },
-                    onLongClick = { onItemLongClick(item) }
-                )
-            }
-            item(key = "add_new_item_square") {
-                AddItemSquareCard(
-                    scale = articleSquareScale,
-                    onClick = onAddNewItemClick
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun ItemSquareCard(
-    item: CatalogItem,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    scale: Float = 1.0f
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        modifier = modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape((12 * scale).dp))
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding((8 * scale).dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = item.name,
-                style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (16 * scale).sp
-                ),
-                fontWeight = FontWeight.Bold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = (4 * scale).dp)
-            )
-
-            Surface(
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                shape = RoundedCornerShape((8 * scale).dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = formatPrice(item.price),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = (14 * scale).sp
-                    ),
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(
-                        vertical = (4 * scale).dp,
-                        horizontal = (2 * scale).dp
-                    )
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun AddItemSquareCard(
-    scale: Float = 1.0f,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    OutlinedCard(
-        onClick = onClick,
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
-        ),
-        shape = RoundedCornerShape((12 * scale).dp),
-        modifier = modifier.aspectRatio(1f)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding((8 * scale).dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Artikel hinzufügen",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size((36 * scale).dp)
-            )
-            Spacer(modifier = Modifier.height((4 * scale).dp))
-            Text(
-                text = "+ Artikel",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontSize = (14 * scale).sp
-                ),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-fun CartSection(
-    cartItems: List<CartItem>,
-    totalPrice: Double,
-    onRemoveOne: (CartItem) -> Unit,
-    onRemoveEntireLine: (CartItem) -> Unit,
-    onCheckoutNextCustomer: () -> Unit,
-    onOpenChangeCalculator: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(12.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Warenkorb",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-
-            Button(
-                onClick = onCheckoutNextCustomer,
-                enabled = cartItems.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.PersonAdd,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("Nächster Kunde", fontWeight = FontWeight.Bold)
-            }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        if (cartItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "Warenkorb ist leer\nKlicke auf einen Artikel",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                items(cartItems, key = { it.item.id }) { cartItem ->
-                    CartItemRow(
-                        cartItem = cartItem,
-                        onRemoveOne = { onRemoveOne(cartItem) },
-                        onRemoveEntireLine = { onRemoveEntireLine(cartItem) }
-                    )
-                }
-            }
-        }
-
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-        Card(
-            onClick = {
-                if (cartItems.isNotEmpty()) {
-                    onOpenChangeCalculator()
-                }
-            },
-            enabled = cartItems.isNotEmpty(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.secondaryContainer
-            ),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "Gesamtpreis",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
-                    )
-                    if (cartItems.isNotEmpty()) {
-                        Text(
-                            text = "Rückgeldrechner",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-                Text(
-                    text = formatPrice(totalPrice),
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun CartItemRow(
-    cartItem: CartItem,
-    onRemoveOne: () -> Unit,
-    onRemoveEntireLine: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(end = 4.dp)
-            ) {
-                Text(
-                    text = "${cartItem.quantity}x ${cartItem.item.name}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${formatPrice(cartItem.item.price)} / Stk.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Text(
-                text = formatPrice(cartItem.totalPrice),
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                FilledTonalIconButton(
-                    onClick = onRemoveOne,
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(36.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = "Ein Stück entfernen",
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                FilledTonalIconButton(
-                    onClick = onRemoveEntireLine,
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(36.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Zeile entfernen",
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SideMenuSheet(
-    themeMode: ThemeMode,
-    uiScale: Float,
-    articleSquareScale: Float,
-    onThemeModeChange: (ThemeMode) -> Unit,
-    onUiScaleChange: (Float) -> Unit,
-    onArticleSquareScaleChange: (Float) -> Unit,
-    onOpenStatistics: () -> Unit,
-    onClearArticlesClick: () -> Unit,
-    onClearStatisticsClick: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.5f))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                ),
-            contentAlignment = Alignment.CenterEnd
-        ) {
-            Surface(
-                color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .fillMaxWidth(0.85f)
-                    .widthIn(max = 400.dp)
-                    .clickable(enabled = false) {}
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Settings,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Text(
-                                    text = "Menü",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            IconButton(onClick = onDismiss) {
-                                Icon(
-                                    Icons.Default.Close,
-                                    contentDescription = "Schließen"
-                                )
-                            }
-                        }
-
-                        HorizontalDivider()
-                    }
-
-                    LazyColumn(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Erscheinungsbild",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.SYSTEM,
-                                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
-                                        label = { Text("System") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.LIGHT,
-                                        onClick = { onThemeModeChange(ThemeMode.LIGHT) },
-                                        label = { Text("Hell") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.DARK,
-                                        onClick = { onThemeModeChange(ThemeMode.DARK) },
-                                        label = { Text("Dunkel") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "UI-Skalierung",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = String.format(Locale.GERMAN, "%.1fx", uiScale),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Slider(
-                                    value = uiScale,
-                                    onValueChange = onUiScaleChange,
-                                    valueRange = 1.0f..2.0f,
-                                    steps = 9,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Artikelquadrat-Skalierung",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = String.format(Locale.GERMAN, "%.1fx", articleSquareScale),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Slider(
-                                    value = articleSquareScale,
-                                    onValueChange = onArticleSquareScaleChange,
-                                    valueRange = 1.0f..2.0f,
-                                    steps = 9,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenStatistics()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.BarChart, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider(modifier = Modifier.padding(bottom = 4.dp))
-
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onClearArticlesClick()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RedButtonColor,
-                                contentColor = RedButtonTextColor
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Artikel leeren", fontWeight = FontWeight.Bold)
-                        }
-
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onClearStatisticsClick()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RedButtonColor,
-                                contentColor = RedButtonTextColor
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Statistik leeren", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun StatisticsDialog(
-    transactions: List<Transaction>,
-    totalRevenue: Double,
-    catalogItems: List<CatalogItem>,
-    onDeleteDay: (dateString: String) -> Unit,
-    onUpdateDayArticles: (dateString: String, articles: List<DailyArticleSummary>) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val dailySummaries = getDailySalesSummaries(transactions)
-
-    var showExportDialog by rememberSaveable { mutableStateOf(false) }
-    var dayForContextMenuDate by rememberSaveable { mutableStateOf<String?>(null) }
-    var dayToEditDate by rememberSaveable { mutableStateOf<String?>(null) }
-    var dayToDeleteConfirmDate by rememberSaveable { mutableStateOf<String?>(null) }
-
-    val dayForContextMenu = dailySummaries.find { it.dateString == dayForContextMenuDate }
-    val dayToEdit = dailySummaries.find { it.dateString == dayToEditDate }
-    val dayToDeleteConfirm = dailySummaries.find { it.dateString == dayToDeleteConfirmDate }
-
-    val context = LocalContext.current
-
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false
-        )
-    ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                Icons.Default.BarChart,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text("Statistik", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onDismiss) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Zurück"
-                            )
-                        }
-                    },
-                    actions = {
-                        Button(
-                            onClick = { showExportDialog = true },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Download,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    )
-                )
-            },
-            modifier = Modifier.fillMaxSize()
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "Gesamteinnahmen",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                            )
-                            Text(
-                                text = formatPrice(totalRevenue),
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text(
-                                text = "${dailySummaries.size} Tage aufgezeichnet",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                if (dailySummaries.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Noch keine Verkäufe in der Datenbank vorhanden",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(dailySummaries, key = { it.dateString }) { dailySales ->
-                            DailySalesCard(
-                                dailySales = dailySales,
-                                onLongClick = { dayForContextMenuDate = dailySales.dateString }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Kontextmenü-Popup für einen einzelnen Tag
-    dayForContextMenu?.let { day ->
-        AlertDialog(
-            onDismissRequest = { dayForContextMenuDate = null },
-            title = { Text("Tag: ${day.dateString}", fontWeight = FontWeight.Bold) },
-            text = {
-                Text("Tagesumsatz: ${formatPrice(day.dayTotalRevenue)}\n\nWas möchten Sie mit den Daten dieses Tages tun?")
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        dayToEditDate = day.dateString
-                        dayForContextMenuDate = null
-                    }
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Bearbeiten")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = {
-                        dayToDeleteConfirmDate = day.dateString
-                        dayForContextMenuDate = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = RedButtonColor)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Tag löschen")
-                }
-            }
-        )
-    }
-
-    // Bestätigung für Tag-Löschen
-    dayToDeleteConfirm?.let { day ->
-        AlertDialog(
-            onDismissRequest = { dayToDeleteConfirmDate = null },
-            title = { Text("Tag aus Statistik löschen") },
-            text = { Text("Möchten Sie alle Verkäufe vom ${day.dateString} (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)}) wirklich aus der Statistik löschen?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteDay(day.dateString)
-                        dayToDeleteConfirmDate = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RedButtonColor,
-                        contentColor = RedButtonTextColor
-                    )
-                ) {
-                    Text("Tag löschen", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { dayToDeleteConfirmDate = null }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
-    }
-
-    // Tag bearbeiten Dialog
-    dayToEdit?.let { day ->
-        EditDailySalesDialog(
-            dailySales = day,
-            catalogItems = catalogItems,
-            onDismiss = { dayToEditDate = null },
-            onConfirm = { updatedArticles ->
-                onUpdateDayArticles(day.dateString, updatedArticles)
-                dayToEditDate = null
-            }
-        )
-    }
-
-    if (showExportDialog) {
-        ExportDialog(
-            onDismiss = { showExportDialog = false },
-            onExportSelected = { format ->
-                showExportDialog = false
-                val savedPath = exportStatisticsToDownloads(context, format, dailySummaries, totalRevenue)
-                if (savedPath != null) {
-                    Toast.makeText(
-                        context,
-                        "Export erfolgreich im Download-Ordner gespeichert:\n$savedPath",
-                        Toast.LENGTH_LONG
-                    ).show()
-                } else {
-                    Toast.makeText(
-                        context,
-                        "Fehler beim Exportieren der Datei.",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun EditDailySalesDialog(
-    dailySales: DailySalesSummary,
-    catalogItems: List<CatalogItem>,
-    onDismiss: () -> Unit,
-    onConfirm: (List<DailyArticleSummary>) -> Unit
-) {
-    var editedArticles by remember {
-        mutableStateOf(dailySales.articles.map { it.copy() })
-    }
-    var showAddCatalogItemDialog by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Verkäufe am ${dailySales.dateString} bearbeiten", fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Verkaufte Artikel für diesen Tag:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                HorizontalDivider()
-
-                if (editedArticles.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "Keine Artikel für diesen Tag eingetragen.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        items(editedArticles, key = { it.articleName }) { article ->
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surface
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = article.articleName,
-                                            fontWeight = FontWeight.Bold,
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                        Text(
-                                            text = "${formatPrice(article.totalRevenue)} gesamt",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                val unitPrice = if (article.totalQuantity > 0) article.totalRevenue / article.totalQuantity else 0.0
-                                                val newQty = article.totalQuantity - 1
-                                                if (newQty <= 0) {
-                                                    editedArticles = editedArticles.filter { it.articleName != article.articleName }
-                                                } else {
-                                                    editedArticles = editedArticles.map {
-                                                        if (it.articleName == article.articleName) {
-                                                            it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
-                                                        } else it
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Remove,
-                                                contentDescription = "Ein Stück verringern",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-
-                                        Text(
-                                            text = "${article.totalQuantity}x",
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 4.dp)
-                                        )
-
-                                        IconButton(
-                                            onClick = {
-                                                val unitPrice = if (article.totalQuantity > 0) article.totalRevenue / article.totalQuantity else 0.0
-                                                val newQty = article.totalQuantity + 1
-                                                editedArticles = editedArticles.map {
-                                                    if (it.articleName == article.articleName) {
-                                                        it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
-                                                    } else it
-                                                }
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = "Ein Stück hinzufügen",
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-
-                                        IconButton(
-                                            onClick = {
-                                                editedArticles = editedArticles.filter { it.articleName != article.articleName }
-                                            },
-                                            modifier = Modifier.size(28.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Close,
-                                                contentDescription = "Artikel entfernen",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Button(
-                    onClick = { showAddCatalogItemDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("+ Artikel hinzufügen", fontWeight = FontWeight.Bold)
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onConfirm(editedArticles)
-                }
-            ) {
-                Text("Speichern")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Abbrechen")
-            }
-        }
-    )
-
-    if (showAddCatalogItemDialog) {
-        AlertDialog(
-            onDismissRequest = { showAddCatalogItemDialog = false },
-            title = { Text("Artikel auswählen", fontWeight = FontWeight.Bold) },
-            text = {
-                if (catalogItems.isEmpty()) {
-                    Text("Keine Artikel in der Artikel-Datenbank vorhanden. Bitte legen Sie zuerst Artikel an.")
-                } else {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 280.dp)
-                    ) {
-                        items(catalogItems, key = { it.id }) { catItem ->
-                            OutlinedCard(
-                                onClick = {
-                                    val existing = editedArticles.find { it.articleName == catItem.name }
-                                    if (existing != null) {
-                                        val unitPrice = catItem.price
-                                        val newQty = existing.totalQuantity + 1
-                                        editedArticles = editedArticles.map {
-                                            if (it.articleName == catItem.name) {
-                                                it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
-                                            } else it
-                                        }
-                                    } else {
-                                        editedArticles = editedArticles + DailyArticleSummary(
-                                            articleName = catItem.name,
-                                            totalQuantity = 1,
-                                            totalRevenue = catItem.price
-                                        )
-                                    }
-                                    showAddCatalogItemDialog = false
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = catItem.name,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        text = formatPrice(catItem.price),
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = {
-                OutlinedButton(onClick = { showAddCatalogItemDialog = false }) {
-                    Text("Abbrechen")
-                }
-            }
-        )
-    }
-}
-
-@Composable
-fun ExportDialog(
-    onDismiss: () -> Unit,
-    onExportSelected: (ExportFormat) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Download,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary
-                )
-                Text("Statistik exportieren", fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = "Wählen Sie das Dateiformat für den Export in den Download-Ordner:",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                HorizontalDivider()
-
-                OutlinedCard(
-                    onClick = { onExportSelected(ExportFormat.PDF) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "📄 PDF-Dokument (.pdf)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                OutlinedCard(
-                    onClick = { onExportSelected(ExportFormat.EXCEL_CSV) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "📊 Excel-Tabelle (.csv)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-
-                OutlinedCard(
-                    onClick = { onExportSelected(ExportFormat.NATIVE_JSON) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "💾 Native Datenbank (.json)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Abbrechen")
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun DailySalesCard(
-    dailySales: DailySalesSummary,
-    onLongClick: () -> Unit
-) {
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(
-                onClick = {},
-                onLongClick = onLongClick
-            )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = dailySales.dateString,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Tagesumsatz: ${formatPrice(dailySales.dayTotalRevenue)}",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(vertical = 6.dp),
-                color = MaterialTheme.colorScheme.outlineVariant
-            )
-
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                for (article in dailySales.articles) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "${article.totalQuantity}x ${article.articleName}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = formatPrice(article.totalRevenue),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun AddEditItemDialog(
-    title: String,
-    initialName: String,
-    initialPrice: String,
-    onDismiss: () -> Unit,
-    onConfirm: (name: String, price: Double) -> Unit
-) {
-    var nameText by remember { mutableStateOf(initialName) }
-    var priceText by remember { mutableStateOf(initialPrice) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                OutlinedTextField(
-                    value = nameText,
-                    onValueChange = {
-                        nameText = it
-                        errorMessage = null
-                    },
-                    label = { Text("Artikelname") },
-                    placeholder = { Text("z.B. Cola") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = {
-                        priceText = it
-                        errorMessage = null
-                    },
-                    label = { Text("Preis in €") },
-                    placeholder = { Text("z.B. 2.50") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                errorMessage?.let { error ->
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val trimmedName = nameText.trim()
-                    if (trimmedName.isEmpty()) {
-                        errorMessage = "Bitte geben Sie einen Namen ein."
-                        return@Button
-                    }
-                    val normalizedPrice = priceText.replace(',', '.').trim()
-                    val parsedPrice = normalizedPrice.toDoubleOrNull()
-                    if (parsedPrice == null || parsedPrice < 0) {
-                        errorMessage = "Bitte geben Sie einen gültigen Preis ein (z.B. 2.50)."
-                        return@Button
-                    }
-                    onConfirm(trimmedName, parsedPrice)
-                }
-            ) {
-                Text("Speichern")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
-                Text("Abbrechen")
-            }
-        }
-    )
 }

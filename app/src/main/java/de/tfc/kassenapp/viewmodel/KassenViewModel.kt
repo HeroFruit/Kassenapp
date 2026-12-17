@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
+import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.model.TransactionItem
@@ -35,6 +36,18 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var articleSquareScale by mutableFloatStateOf(1.0f)
         private set
 
+    var showVatOverlayEnabled by mutableStateOf(true)
+        private set
+
+    var selectedDiningOption by mutableStateOf<DiningOption?>(null)
+        private set
+
+    var isVatOverlayVisible by mutableStateOf(false)
+        private set
+
+    var pendingItemToAdd by mutableStateOf<CatalogItem?>(null)
+        private set
+
     val totalPrice: Double
         get() = cartItems.sumOf { it.totalPrice }
 
@@ -56,6 +69,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         }
         uiScale = prefs.getFloat("ui_scale", 1.0f)
         articleSquareScale = prefs.getFloat("article_square_scale", 1.0f)
+        showVatOverlayEnabled = prefs.getBoolean("vat_overlay_enabled", true)
     }
 
     fun updateThemeMode(mode: ThemeMode) {
@@ -73,6 +87,29 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         val rounded = ((scale * 10f).roundToInt() / 10f).coerceIn(1.0f, 2.0f)
         articleSquareScale = rounded
         prefs.edit { putFloat("article_square_scale", rounded) }
+    }
+
+    fun toggleVatOverlayEnabled(enabled: Boolean) {
+        showVatOverlayEnabled = enabled
+        prefs.edit { putBoolean("vat_overlay_enabled", enabled) }
+    }
+
+    fun selectDiningOption(option: DiningOption) {
+        selectedDiningOption = option
+        isVatOverlayVisible = false
+        pendingItemToAdd?.let { item ->
+            performAddToCart(item)
+            pendingItemToAdd = null
+        }
+    }
+
+    fun openVatOverlay() {
+        isVatOverlayVisible = true
+    }
+
+    fun closeVatOverlay() {
+        isVatOverlayVisible = false
+        pendingItemToAdd = null
     }
 
     private fun loadCatalog() {
@@ -129,6 +166,13 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                     val timestamp = obj.getLong("timestamp")
                     val totalAmount = obj.getDouble("totalAmount")
 
+                    val diningOptStr = if (obj.has("diningOption")) obj.getString("diningOption") else DiningOption.IN_HOUSE.name
+                    val diningOpt = try {
+                        DiningOption.valueOf(diningOptStr)
+                    } catch (e: Exception) {
+                        DiningOption.IN_HOUSE
+                    }
+
                     val itemsArr = obj.getJSONArray("items")
                     val txItems = mutableListOf<TransactionItem>()
                     for (j in 0 until itemsArr.length()) {
@@ -147,7 +191,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                             id = id,
                             timestamp = timestamp,
                             items = txItems,
-                            totalAmount = totalAmount
+                            totalAmount = totalAmount,
+                            diningOption = diningOpt
                         )
                     )
                 }
@@ -169,6 +214,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 obj.put("id", tx.id)
                 obj.put("timestamp", tx.timestamp)
                 obj.put("totalAmount", tx.totalAmount)
+                obj.put("diningOption", tx.diningOption.name)
 
                 val itemsArr = JSONArray()
                 for (txItem in tx.items) {
@@ -199,15 +245,19 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
+        val diningOpt = selectedDiningOption ?: DiningOption.IN_HOUSE
+
         val newTransaction = Transaction(
             timestamp = System.currentTimeMillis(),
             items = txItems,
-            totalAmount = totalPrice
+            totalAmount = totalPrice,
+            diningOption = diningOpt
         )
 
         transactions.add(0, newTransaction)
         saveTransactions()
         cartItems.clear()
+        selectedDiningOption = null
         return true
     }
 
@@ -232,7 +282,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateDayArticlesInStatistics(
         dateString: String,
-        updatedArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
+        inHouseArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
+        takeawayArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
     ) {
         val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.GERMAN)
 
@@ -247,7 +298,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             dateFormat.format(java.util.Date(tx.timestamp)) == dateString
         }
 
-        val newTxItems = updatedArticles.map {
+        val inHouseTxItems = inHouseArticles.map {
             val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
             TransactionItem(
                 name = it.articleName,
@@ -256,20 +307,49 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             )
         }.filter { it.quantity > 0 }
 
-        if (newTxItems.isNotEmpty()) {
-            val newTx = Transaction(
+        if (inHouseTxItems.isNotEmpty()) {
+            val newInHouseTx = Transaction(
                 timestamp = sampleTimestamp,
-                items = newTxItems,
-                totalAmount = newTxItems.sumOf { it.price * it.quantity }
+                items = inHouseTxItems,
+                totalAmount = inHouseTxItems.sumOf { it.price * it.quantity },
+                diningOption = DiningOption.IN_HOUSE
             )
-            transactions.add(0, newTx)
-            transactions.sortByDescending { it.timestamp }
+            transactions.add(0, newInHouseTx)
         }
 
+        val takeawayTxItems = takeawayArticles.map {
+            val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
+            TransactionItem(
+                name = it.articleName,
+                price = unitPrice,
+                quantity = it.totalQuantity
+            )
+        }.filter { it.quantity > 0 }
+
+        if (takeawayTxItems.isNotEmpty()) {
+            val newTakeawayTx = Transaction(
+                timestamp = sampleTimestamp + 1000L,
+                items = takeawayTxItems,
+                totalAmount = takeawayTxItems.sumOf { it.price * it.quantity },
+                diningOption = DiningOption.TAKEAWAY
+            )
+            transactions.add(0, newTakeawayTx)
+        }
+
+        transactions.sortByDescending { it.timestamp }
         saveTransactions()
     }
 
     fun addToCart(item: CatalogItem) {
+        if (showVatOverlayEnabled && selectedDiningOption == null) {
+            pendingItemToAdd = item
+            isVatOverlayVisible = true
+        } else {
+            performAddToCart(item)
+        }
+    }
+
+    private fun performAddToCart(item: CatalogItem) {
         val index = cartItems.indexOfFirst { it.item.id == item.id }
         if (index != -1) {
             val existing = cartItems[index]
@@ -289,14 +369,21 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 cartItems.removeAt(index)
             }
         }
+        if (cartItems.isEmpty()) {
+            selectedDiningOption = null
+        }
     }
 
     fun removeEntireLineFromCart(cartItem: CartItem) {
         cartItems.removeAll { it.item.id == cartItem.item.id }
+        if (cartItems.isEmpty()) {
+            selectedDiningOption = null
+        }
     }
 
     fun clearCart() {
         cartItems.clear()
+        selectedDiningOption = null
     }
 
     fun addCatalogItem(name: String, price: Double) {

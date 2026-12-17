@@ -134,6 +134,7 @@ data class DailySalesSummary(
     val articles: List<DailyArticleSummary>,
     val inHouseArticles: List<DailyArticleSummary>,
     val takeawayArticles: List<DailyArticleSummary>,
+    val noVatArticles: List<DailyArticleSummary>,
     val dayTotalRevenue: Double,
     val dayTotalQuantity: Int,
     val vatBreakdown: VatBreakdown
@@ -225,6 +226,9 @@ fun getDailySalesSummaries(transactions: List<Transaction>): List<DailySalesSumm
         val takeawayTxList = dayTxList.filter { it.diningOption == DiningOption.TAKEAWAY }
         val takeawayArticles = extractArticles(takeawayTxList)
 
+        val noVatTxList = dayTxList.filter { it.diningOption == DiningOption.NO_VAT }
+        val noVatArticles = extractArticles(noVatTxList)
+
         val dayTotalRev = dayTxList.sumOf { it.totalAmount }
         val dayTotalQty = allArticles.sumOf { it.totalQuantity }
         val maxTimestamp = dayTxList.maxOfOrNull { it.timestamp } ?: 0L
@@ -236,6 +240,7 @@ fun getDailySalesSummaries(transactions: List<Transaction>): List<DailySalesSumm
             articles = allArticles,
             inHouseArticles = inHouseArticles,
             takeawayArticles = takeawayArticles,
+            noVatArticles = noVatArticles,
             dayTotalRevenue = dayTotalRev,
             dayTotalQuantity = dayTotalQty,
             vatBreakdown = dayVatBreakdown
@@ -297,14 +302,43 @@ fun generatePdfData(
     paint.isFakeBoldText = true
     canvas.drawText("Gesamteinnahmen (Brutto): ${formatPrice(totalRevenue)}", 40f, 95f, paint)
 
-    paint.textSize = 10f
-    paint.isFakeBoldText = false
-    canvas.drawText("  • Im Haus (19% USt.): Brutto ${formatPrice(vatBreakdown.inHouseGross)} | Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)}", 40f, 115f, paint)
-    canvas.drawText("  • Zum Mitnehmen (7% USt.): Brutto ${formatPrice(vatBreakdown.takeawayGross)} | Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)}", 40f, 130f, paint)
-    canvas.drawText("  • Summe Netto: ${formatPrice(vatBreakdown.totalNet)} | Summe MwSt: ${formatPrice(vatBreakdown.totalVat)}", 40f, 145f, paint)
+    var y = 120f
+    if (vatBreakdown.totalGross > 0.0) {
+        paint.textSize = 10f
+        paint.isFakeBoldText = false
+        canvas.drawText("  • Im Haus (19% USt.): Brutto ${formatPrice(vatBreakdown.inHouseGross)} | Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)}", 40f, 115f, paint)
+        canvas.drawText("  • Zum Mitnehmen (7% USt.): Brutto ${formatPrice(vatBreakdown.takeawayGross)} | Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)}", 40f, 130f, paint)
+        canvas.drawText("  • Summe Netto: ${formatPrice(vatBreakdown.totalNet)} | Summe MwSt: ${formatPrice(vatBreakdown.totalVat)}", 40f, 145f, paint)
+        y = 175f
+    }
 
     paint.textSize = 11f
-    var y = 175f
+
+    fun drawPdfArticleSection(header: String, articles: List<DailyArticleSummary>) {
+        if (articles.isEmpty()) return
+        if (y > 780f) {
+            pdfDocument.finishPage(page)
+            page = pdfDocument.startPage(pageInfo)
+            canvas = page.canvas
+            y = 50f
+        }
+        paint.isFakeBoldText = true
+        paint.textSize = 10.5f
+        canvas.drawText("   $header", 45f, y, paint)
+        y += 15f
+        paint.isFakeBoldText = false
+        paint.textSize = 10f
+        for (art in articles) {
+            if (y > 800f) {
+                pdfDocument.finishPage(page)
+                page = pdfDocument.startPage(pageInfo)
+                canvas = page.canvas
+                y = 50f
+            }
+            canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
+            y += 15f
+        }
+    }
 
     for (day in dailySummaries) {
         if (y > 780f) {
@@ -319,43 +353,9 @@ fun generatePdfData(
         canvas.drawText("Datum: ${day.dateString}  (Tagesumsatz: ${formatPrice(day.dayTotalRevenue)})", 40f, y, paint)
         y += 18f
 
-        if (day.inHouseArticles.isNotEmpty()) {
-            paint.isFakeBoldText = true
-            paint.textSize = 10.5f
-            canvas.drawText("   [Im Haus - 19% USt.]", 45f, y, paint)
-            y += 15f
-            paint.isFakeBoldText = false
-            paint.textSize = 10f
-            for (art in day.inHouseArticles) {
-                if (y > 800f) {
-                    pdfDocument.finishPage(page)
-                    page = pdfDocument.startPage(pageInfo)
-                    canvas = page.canvas
-                    y = 50f
-                }
-                canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
-                y += 15f
-            }
-        }
-
-        if (day.takeawayArticles.isNotEmpty()) {
-            paint.isFakeBoldText = true
-            paint.textSize = 10.5f
-            canvas.drawText("   [Zum Mitnehmen - 7% USt.]", 45f, y, paint)
-            y += 15f
-            paint.isFakeBoldText = false
-            paint.textSize = 10f
-            for (art in day.takeawayArticles) {
-                if (y > 800f) {
-                    pdfDocument.finishPage(page)
-                    page = pdfDocument.startPage(pageInfo)
-                    canvas = page.canvas
-                    y = 50f
-                }
-                canvas.drawText("      • ${art.totalQuantity}x ${art.articleName} — ${formatPrice(art.totalRevenue)}", 50f, y, paint)
-                y += 15f
-            }
-        }
+        drawPdfArticleSection("[Im Haus - 19% USt.]", day.inHouseArticles)
+        drawPdfArticleSection("[Zum Mitnehmen - 7% USt.]", day.takeawayArticles)
+        drawPdfArticleSection("[Ohne Umsatzsteuer - 0%]", day.noVatArticles)
         y += 10f
     }
 
@@ -379,25 +379,27 @@ fun generateCsvData(
         val dateStr = day.dateString
         val dayRev = formatPrice(day.dayTotalRevenue)
 
-        for (art in day.inHouseArticles) {
-            val artName = art.articleName.replace(";", ",")
-            val qty = art.totalQuantity
-            val artRev = formatPrice(art.totalRevenue)
-            sb.append("$dateStr;Im Haus (19%);$artName;$qty;$artRev;$dayRev\n")
+        fun appendCsvArticles(taxLabel: String, articles: List<DailyArticleSummary>) {
+            for (art in articles) {
+                val artName = art.articleName.replace(";", ",")
+                val qty = art.totalQuantity
+                val artRev = formatPrice(art.totalRevenue)
+                sb.append("$dateStr;$taxLabel;$artName;$qty;$artRev;$dayRev\n")
+            }
         }
 
-        for (art in day.takeawayArticles) {
-            val artName = art.articleName.replace(";", ",")
-            val qty = art.totalQuantity
-            val artRev = formatPrice(art.totalRevenue)
-            sb.append("$dateStr;Zum Mitnehmen (7%);$artName;$qty;$artRev;$dayRev\n")
-        }
+        appendCsvArticles("Im Haus (19%)", day.inHouseArticles)
+        appendCsvArticles("Zum Mitnehmen (7%)", day.takeawayArticles)
+        appendCsvArticles("Ohne Umsatzsteuer (0%)", day.noVatArticles)
     }
 
     sb.append("\nSteuerliche Aufschlüsselung;\n")
-    sb.append("Im Haus (19% USt.);Brutto: ${formatPrice(vatBreakdown.inHouseGross)};Netto: ${formatPrice(vatBreakdown.inHouseNet)};MwSt: ${formatPrice(vatBreakdown.inHouseVat)}\n")
-    sb.append("Zum Mitnehmen (7% USt.);Brutto: ${formatPrice(vatBreakdown.takeawayGross)};Netto: ${formatPrice(vatBreakdown.takeawayNet)};MwSt: ${formatPrice(vatBreakdown.takeawayVat)}\n")
-    sb.append("Gesamteinnahmen;Brutto: ${formatPrice(totalRevenue)};Netto: ${formatPrice(vatBreakdown.totalNet)};MwSt: ${formatPrice(vatBreakdown.totalVat)}\n")
+    if (vatBreakdown.totalGross > 0.0) {
+        sb.append("Im Haus (19% USt.);Brutto: ${formatPrice(vatBreakdown.inHouseGross)};Netto: ${formatPrice(vatBreakdown.inHouseNet)};MwSt: ${formatPrice(vatBreakdown.inHouseVat)}\n")
+        sb.append("Zum Mitnehmen (7% USt.);Brutto: ${formatPrice(vatBreakdown.takeawayGross)};Netto: ${formatPrice(vatBreakdown.takeawayNet)};MwSt: ${formatPrice(vatBreakdown.takeawayVat)}\n")
+        sb.append("Steuerpflichtig Summe;Brutto: ${formatPrice(vatBreakdown.totalGross)};Netto: ${formatPrice(vatBreakdown.totalNet)};MwSt: ${formatPrice(vatBreakdown.totalVat)}\n")
+    }
+    sb.append("Gesamteinnahmen (inkl. 0%);Brutto: ${formatPrice(totalRevenue)};;\n")
 
     return sb.toString().toByteArray(Charsets.UTF_8)
 }
@@ -423,21 +425,27 @@ fun generateJsonData(
     vatObj.put("totalVat", vatBreakdown.totalVat)
     root.put("vatBreakdown", vatObj)
 
+    fun articlesToJsonArray(articles: List<DailyArticleSummary>): JSONArray {
+        val arr = JSONArray()
+        for (art in articles) {
+            val artObj = JSONObject()
+            artObj.put("articleName", art.articleName)
+            artObj.put("totalQuantity", art.totalQuantity)
+            artObj.put("totalRevenue", art.totalRevenue)
+            arr.put(artObj)
+        }
+        return arr
+    }
+
     val daysArr = JSONArray()
     for (day in dailySummaries) {
         val dayObj = JSONObject()
         dayObj.put("date", day.dateString)
         dayObj.put("dayTotalRevenue", day.dayTotalRevenue)
-
-        val articlesArr = JSONArray()
-        for (art in day.articles) {
-            val artObj = JSONObject()
-            artObj.put("articleName", art.articleName)
-            artObj.put("totalQuantity", art.totalQuantity)
-            artObj.put("totalRevenue", art.totalRevenue)
-            articlesArr.put(artObj)
-        }
-        dayObj.put("articles", articlesArr)
+        dayObj.put("articles", articlesToJsonArray(day.articles))
+        dayObj.put("inHouseArticles", articlesToJsonArray(day.inHouseArticles))
+        dayObj.put("takeawayArticles", articlesToJsonArray(day.takeawayArticles))
+        dayObj.put("noVatArticles", articlesToJsonArray(day.noVatArticles))
         daysArr.put(dayObj)
     }
     root.put("dailySummaries", daysArr)
@@ -532,6 +540,7 @@ fun KassenAppScreen(
                         cartItems = viewModel.cartItems,
                         totalPrice = viewModel.totalPrice,
                         selectedDiningOption = viewModel.selectedDiningOption,
+                        showVatOverlayEnabled = viewModel.showVatOverlayEnabled,
                         onOpenVatOverlay = { viewModel.openVatOverlay() },
                         onRemoveOne = { cartItem -> viewModel.removeFromCart(cartItem) },
                         onRemoveEntireLine = { cartItem -> viewModel.removeEntireLineFromCart(cartItem) },
@@ -577,6 +586,7 @@ fun KassenAppScreen(
                         cartItems = viewModel.cartItems,
                         totalPrice = viewModel.totalPrice,
                         selectedDiningOption = viewModel.selectedDiningOption,
+                        showVatOverlayEnabled = viewModel.showVatOverlayEnabled,
                         onOpenVatOverlay = { viewModel.openVatOverlay() },
                         onRemoveOne = { cartItem -> viewModel.removeFromCart(cartItem) },
                         onRemoveEntireLine = { cartItem -> viewModel.removeEntireLineFromCart(cartItem) },
@@ -625,8 +635,8 @@ fun KassenAppScreen(
             totalRevenue = viewModel.totalRevenue,
             catalogItems = viewModel.catalogItems,
             onDeleteDay = { dateStr -> viewModel.deleteDayFromStatistics(dateStr) },
-            onUpdateDayArticles = { dateStr, inHouseArticles, takeawayArticles ->
-                viewModel.updateDayArticlesInStatistics(dateStr, inHouseArticles, takeawayArticles)
+            onUpdateDayArticles = { dateStr, inHouseArticles, takeawayArticles, noVatArticles ->
+                viewModel.updateDayArticlesInStatistics(dateStr, inHouseArticles, takeawayArticles, noVatArticles)
             },
             onDismiss = { showStatisticsDialog = false }
         )
@@ -1042,6 +1052,7 @@ fun CartSection(
     cartItems: List<CartItem>,
     totalPrice: Double,
     selectedDiningOption: DiningOption?,
+    showVatOverlayEnabled: Boolean,
     onOpenVatOverlay: () -> Unit,
     onRemoveOne: (CartItem) -> Unit,
     onRemoveEntireLine: (CartItem) -> Unit,
@@ -1083,11 +1094,12 @@ fun CartSection(
         HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
         // USt.-Badges im Warenkorb
+        val effectiveDiningOption = if (showVatOverlayEnabled) selectedDiningOption else DiningOption.NO_VAT
         Surface(
-            color = when (selectedDiningOption) {
+            color = when (effectiveDiningOption) {
                 DiningOption.IN_HOUSE -> MaterialTheme.colorScheme.primaryContainer
                 DiningOption.TAKEAWAY -> MaterialTheme.colorScheme.secondaryContainer
-                null -> MaterialTheme.colorScheme.surfaceVariant
+                DiningOption.NO_VAT, null -> MaterialTheme.colorScheme.surfaceVariant
             },
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
@@ -1111,18 +1123,24 @@ fun CartSection(
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
-                        text = selectedDiningOption?.formattedLabel ?: "Verzehrart wählen",
+                        text = if (showVatOverlayEnabled) {
+                            selectedDiningOption?.formattedLabel ?: "Verzehrart wählen"
+                        } else {
+                            DiningOption.NO_VAT.formattedLabel
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onOpenVatOverlay,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    modifier = Modifier.height(30.dp)
-                ) {
-                    Text("Ändern", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                if (showVatOverlayEnabled) {
+                    OutlinedButton(
+                        onClick = onOpenVatOverlay,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                        modifier = Modifier.height(30.dp)
+                    ) {
+                        Text("Ändern", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
         }
@@ -1437,7 +1455,7 @@ fun SideMenuSheet(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = "Öffnet Overlay (19% / 7%) vor dem ersten Hinzufügen",
+                                            text = "Ein: Overlay (19% / 7%) vor erstem Artikel • Aus: Ohne USt. (0%)",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1586,7 +1604,7 @@ fun StatisticsDialog(
     totalRevenue: Double,
     catalogItems: List<CatalogItem>,
     onDeleteDay: (dateString: String) -> Unit,
-    onUpdateDayArticles: (dateString: String, inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>) -> Unit,
+    onUpdateDayArticles: (dateString: String, inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>, noVatArticles: List<DailyArticleSummary>) -> Unit,
     onDismiss: () -> Unit
 ) {
     val dailySummaries = getDailySalesSummaries(transactions)
@@ -1701,62 +1719,64 @@ fun StatisticsDialog(
                     }
                 }
 
-                // Steuerliche Aufschlüsselung Karte
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                // Steuerliche Aufschlüsselung Karte (nur anzeigen, wenn versteuerte Verkäufe existieren)
+                if (vatBreakdown.totalGross > 0.0) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "Steuerliche Aufschlüsselung",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        HorizontalDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("19% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                             Text(
-                                "${formatPrice(vatBreakdown.inHouseGross)} (Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)})",
-                                style = MaterialTheme.typography.bodySmall
+                                text = "Steuerliche Aufschlüsselung",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
                             )
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("7% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${formatPrice(vatBreakdown.takeawayGross)} (Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)})",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
+                            HorizontalDivider()
 
-                        HorizontalDivider()
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("19% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${formatPrice(vatBreakdown.inHouseGross)} (Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)})",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Gesamt Netto / MwSt:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                            Text(
-                                "Netto: ${formatPrice(vatBreakdown.totalNet)} | MwSt: ${formatPrice(vatBreakdown.totalVat)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("7% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${formatPrice(vatBreakdown.takeawayGross)} (Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)})",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+
+                            HorizontalDivider()
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Gesamt Netto / MwSt:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Netto: ${formatPrice(vatBreakdown.totalNet)} | MwSt: ${formatPrice(vatBreakdown.totalVat)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
                 }
@@ -1864,8 +1884,8 @@ fun StatisticsDialog(
             dailySales = day,
             catalogItems = catalogItems,
             onDismiss = { dayToEditDate = null },
-            onConfirm = { inHouseArticles, takeawayArticles ->
-                onUpdateDayArticles(day.dateString, inHouseArticles, takeawayArticles)
+            onConfirm = { inHouseArticles, takeawayArticles, noVatArticles ->
+                onUpdateDayArticles(day.dateString, inHouseArticles, takeawayArticles, noVatArticles)
                 dayToEditDate = null
             }
         )
@@ -1900,18 +1920,51 @@ fun EditDailySalesDialog(
     dailySales: DailySalesSummary,
     catalogItems: List<CatalogItem>,
     onDismiss: () -> Unit,
-    onConfirm: (inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>) -> Unit
+    onConfirm: (inHouseArticles: List<DailyArticleSummary>, takeawayArticles: List<DailyArticleSummary>, noVatArticles: List<DailyArticleSummary>) -> Unit
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(DiningOption.IN_HOUSE.name) }
+    val initialTab = when {
+        dailySales.inHouseArticles.isNotEmpty() -> DiningOption.IN_HOUSE.name
+        dailySales.takeawayArticles.isNotEmpty() -> DiningOption.TAKEAWAY.name
+        dailySales.noVatArticles.isNotEmpty() -> DiningOption.NO_VAT.name
+        else -> DiningOption.IN_HOUSE.name
+    }
+    var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
     var editedInHouseArticles by remember {
         mutableStateOf(dailySales.inHouseArticles.map { it.copy() })
     }
     var editedTakeawayArticles by remember {
         mutableStateOf(dailySales.takeawayArticles.map { it.copy() })
     }
+    var editedNoVatArticles by remember {
+        mutableStateOf(dailySales.noVatArticles.map { it.copy() })
+    }
     var showAddCatalogItemDialog by rememberSaveable { mutableStateOf(false) }
 
-    val activeArticles = if (selectedTab == DiningOption.IN_HOUSE.name) editedInHouseArticles else editedTakeawayArticles
+    val selectedOption = try {
+        DiningOption.valueOf(selectedTab)
+    } catch (_: Exception) {
+        DiningOption.IN_HOUSE
+    }
+
+    val activeArticles = when (selectedOption) {
+        DiningOption.IN_HOUSE -> editedInHouseArticles
+        DiningOption.TAKEAWAY -> editedTakeawayArticles
+        DiningOption.NO_VAT -> editedNoVatArticles
+    }
+
+    fun updateActiveArticles(updatedList: List<DailyArticleSummary>) {
+        when (selectedOption) {
+            DiningOption.IN_HOUSE -> editedInHouseArticles = updatedList
+            DiningOption.TAKEAWAY -> editedTakeawayArticles = updatedList
+            DiningOption.NO_VAT -> editedNoVatArticles = updatedList
+        }
+    }
+
+    val selectedOptionDisplay = when (selectedOption) {
+        DiningOption.IN_HOUSE -> "Im Haus (19%)"
+        DiningOption.TAKEAWAY -> "Mitnehmen (7%)"
+        DiningOption.NO_VAT -> "Ohne USt. (0%)"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1926,18 +1979,24 @@ fun EditDailySalesDialog(
                 // FilterChips zum Wechseln der Steuerklasse / Verzehrart
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        selected = selectedTab == DiningOption.IN_HOUSE.name,
+                        selected = selectedOption == DiningOption.IN_HOUSE,
                         onClick = { selectedTab = DiningOption.IN_HOUSE.name },
-                        label = { Text("Im Haus (19%)") },
+                        label = { Text("19%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
-                        selected = selectedTab == DiningOption.TAKEAWAY.name,
+                        selected = selectedOption == DiningOption.TAKEAWAY,
                         onClick = { selectedTab = DiningOption.TAKEAWAY.name },
-                        label = { Text("Mitnehmen (7%)") },
+                        label = { Text("7%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = selectedOption == DiningOption.NO_VAT,
+                        onClick = { selectedTab = DiningOption.NO_VAT.name },
+                        label = { Text("0%", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -1952,10 +2011,7 @@ fun EditDailySalesDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = if (selectedTab == DiningOption.IN_HOUSE.name)
-                                "Keine Artikel 'Im Haus (19%)' für diesen Tag."
-                            else
-                                "Keine Artikel 'Zum Mitnehmen (7%)' für diesen Tag.",
+                            text = "Keine Artikel '$selectedOptionDisplay' für diesen Tag.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -2006,11 +2062,7 @@ fun EditDailySalesDialog(
                                                         } else it
                                                     }
                                                 }
-                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
-                                                    editedInHouseArticles = updatedList
-                                                } else {
-                                                    editedTakeawayArticles = updatedList
-                                                }
+                                                updateActiveArticles(updatedList)
                                             },
                                             modifier = Modifier.size(28.dp)
                                         ) {
@@ -2036,11 +2088,7 @@ fun EditDailySalesDialog(
                                                         it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
                                                     } else it
                                                 }
-                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
-                                                    editedInHouseArticles = updatedList
-                                                } else {
-                                                    editedTakeawayArticles = updatedList
-                                                }
+                                                updateActiveArticles(updatedList)
                                             },
                                             modifier = Modifier.size(28.dp)
                                         ) {
@@ -2053,12 +2101,7 @@ fun EditDailySalesDialog(
 
                                         IconButton(
                                             onClick = {
-                                                val updatedList = activeArticles.filter { it.articleName != article.articleName }
-                                                if (selectedTab == DiningOption.IN_HOUSE.name) {
-                                                    editedInHouseArticles = updatedList
-                                                } else {
-                                                    editedTakeawayArticles = updatedList
-                                                }
+                                                updateActiveArticles(activeArticles.filter { it.articleName != article.articleName })
                                             },
                                             modifier = Modifier.size(28.dp)
                                         ) {
@@ -2085,10 +2128,7 @@ fun EditDailySalesDialog(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (selectedTab == DiningOption.IN_HOUSE.name)
-                            "+ Artikel für 'Im Haus (19%)'"
-                        else
-                            "+ Artikel für 'Mitnehmen (7%)'",
+                        text = "+ Artikel für '$selectedOptionDisplay'",
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -2097,7 +2137,7 @@ fun EditDailySalesDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onConfirm(editedInHouseArticles, editedTakeawayArticles)
+                    onConfirm(editedInHouseArticles, editedTakeawayArticles, editedNoVatArticles)
                 }
             ) {
                 Text("Speichern")
@@ -2115,10 +2155,7 @@ fun EditDailySalesDialog(
             onDismissRequest = { showAddCatalogItemDialog = false },
             title = {
                 Text(
-                    text = if (selectedTab == DiningOption.IN_HOUSE.name)
-                        "Artikel für 'Im Haus (19%)' wählen"
-                    else
-                        "Artikel für 'Mitnehmen (7%)' wählen",
+                    text = "Artikel für '$selectedOptionDisplay' wählen",
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -2135,29 +2172,24 @@ fun EditDailySalesDialog(
                         items(catalogItems, key = { it.id }) { catItem ->
                             OutlinedCard(
                                 onClick = {
-                                    val currentList = if (selectedTab == DiningOption.IN_HOUSE.name) editedInHouseArticles else editedTakeawayArticles
-                                    val existing = currentList.find { it.articleName == catItem.name }
+                                    val existing = activeArticles.find { it.articleName == catItem.name }
                                     val newList = if (existing != null) {
                                         val unitPrice = catItem.price
                                         val newQty = existing.totalQuantity + 1
-                                        currentList.map {
+                                        activeArticles.map {
                                             if (it.articleName == catItem.name) {
                                                 it.copy(totalQuantity = newQty, totalRevenue = unitPrice * newQty)
                                             } else it
                                         }
                                     } else {
-                                        currentList + DailyArticleSummary(
+                                        activeArticles + DailyArticleSummary(
                                             articleName = catItem.name,
                                             totalQuantity = 1,
                                             totalRevenue = catItem.price
                                         )
                                     }
 
-                                    if (selectedTab == DiningOption.IN_HOUSE.name) {
-                                        editedInHouseArticles = newList
-                                    } else {
-                                        editedTakeawayArticles = newList
-                                    }
+                                    updateActiveArticles(newList)
                                     showAddCatalogItemDialog = false
                                 },
                                 modifier = Modifier.fillMaxWidth()
@@ -2254,19 +2286,27 @@ fun DailySalesCard(
 
             HorizontalDivider()
 
-            // 1. Artikel "Im Haus (19% USt.)"
-            if (dailySales.inHouseArticles.isNotEmpty()) {
+            val articleGroups = listOf(
+                Triple("Im Haus (19% USt.):", dailySales.inHouseArticles, MaterialTheme.colorScheme.primary),
+                Triple("Zum Mitnehmen (7% USt.):", dailySales.takeawayArticles, MaterialTheme.colorScheme.primary),
+                Triple("Ohne Umsatzsteuer (0%):", dailySales.noVatArticles, MaterialTheme.colorScheme.primary)
+            ).filter { it.second.isNotEmpty() }
+
+            articleGroups.forEachIndexed { index, (header, articles, accentColor) ->
+                if (index > 0) {
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                }
                 Text(
-                    text = "Im Haus (19% USt.):",
+                    text = header,
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
+                    color = accentColor
                 )
                 Column(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier.padding(start = 6.dp)
                 ) {
-                    dailySales.inHouseArticles.forEach { article ->
+                    articles.forEach { article ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2284,111 +2324,72 @@ fun DailySalesCard(
                                 text = formatPrice(article.totalRevenue),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
+                                color = accentColor
                             )
                         }
                     }
                 }
             }
 
-            if (dailySales.inHouseArticles.isNotEmpty() && dailySales.takeawayArticles.isNotEmpty()) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-            }
-
-            // 2. Artikel "Zum Mitnehmen (7% USt.)"
-            if (dailySales.takeawayArticles.isNotEmpty()) {
-                Text(
-                    text = "Zum Mitnehmen (7% USt.):",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(start = 6.dp)
-                ) {
-                    dailySales.takeawayArticles.forEach { article ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "${article.totalQuantity}x ${article.articleName}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = formatPrice(article.totalRevenue),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
-                }
-            }
-
-            HorizontalDivider()
-
-            // Tagesweise steuerliche Aufschlüsselung
+            // Tagesweise steuerliche Aufschlüsselung (nur anzeigen, wenn versteuerte Verkäufe existieren)
             val vat = dailySales.vatBreakdown
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(8.dp)
-                    )
-                    .padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Steuern an diesem Tag:",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (vat.inHouseGross > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("• 19% USt.:", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            "${formatPrice(vat.inHouseGross)} (Netto: ${formatPrice(vat.inHouseNet)} | MwSt: ${formatPrice(vat.inHouseVat)})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold
+            if (vat.inHouseGross > 0.0 || vat.takeawayGross > 0.0) {
+                HorizontalDivider()
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(8.dp)
                         )
-                    }
-                }
-                if (vat.takeawayGross > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("• 7% USt.:", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            "${formatPrice(vat.takeawayGross)} (Netto: ${formatPrice(vat.takeawayNet)} | MwSt: ${formatPrice(vat.takeawayVat)})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("• Summe Tag Netto / MwSt:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "Netto: ${formatPrice(vat.totalNet)} | MwSt: ${formatPrice(vat.totalVat)}",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Steuern an diesem Tag:",
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (vat.inHouseGross > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("• 19% USt.:", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "${formatPrice(vat.inHouseGross)} (Netto: ${formatPrice(vat.inHouseNet)} | MwSt: ${formatPrice(vat.inHouseVat)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    if (vat.takeawayGross > 0) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("• 7% USt.:", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "${formatPrice(vat.takeawayGross)} (Netto: ${formatPrice(vat.takeawayNet)} | MwSt: ${formatPrice(vat.takeawayVat)})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("• Summe Tag Netto / MwSt:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Netto: ${formatPrice(vat.totalNet)} | MwSt: ${formatPrice(vat.totalVat)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
         }

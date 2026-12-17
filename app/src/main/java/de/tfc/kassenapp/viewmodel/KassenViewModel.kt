@@ -92,6 +92,11 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleVatOverlayEnabled(enabled: Boolean) {
         showVatOverlayEnabled = enabled
         prefs.edit { putBoolean("vat_overlay_enabled", enabled) }
+        if (!enabled) {
+            isVatOverlayVisible = false
+            pendingItemToAdd = null
+            selectedDiningOption = null
+        }
     }
 
     fun selectDiningOption(option: DiningOption) {
@@ -245,7 +250,11 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        val diningOpt = selectedDiningOption ?: DiningOption.IN_HOUSE
+        val diningOpt = if (showVatOverlayEnabled) {
+            selectedDiningOption ?: DiningOption.IN_HOUSE
+        } else {
+            DiningOption.NO_VAT
+        }
 
         val newTransaction = Transaction(
             timestamp = System.currentTimeMillis(),
@@ -283,7 +292,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     fun updateDayArticlesInStatistics(
         dateString: String,
         inHouseArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
-        takeawayArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
+        takeawayArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
+        noVatArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
     ) {
         val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.GERMAN)
 
@@ -298,43 +308,36 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             dateFormat.format(java.util.Date(tx.timestamp)) == dateString
         }
 
-        val inHouseTxItems = inHouseArticles.map {
-            val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
-            TransactionItem(
-                name = it.articleName,
-                price = unitPrice,
-                quantity = it.totalQuantity
-            )
-        }.filter { it.quantity > 0 }
+        fun addCategoryTransaction(
+            articles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
+            timestampOffset: Long,
+            option: DiningOption
+        ) {
+            val txItems = articles.map {
+                val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
+                TransactionItem(
+                    name = it.articleName,
+                    price = unitPrice,
+                    quantity = it.totalQuantity
+                )
+            }.filter { it.quantity > 0 }
 
-        if (inHouseTxItems.isNotEmpty()) {
-            val newInHouseTx = Transaction(
-                timestamp = sampleTimestamp,
-                items = inHouseTxItems,
-                totalAmount = inHouseTxItems.sumOf { it.price * it.quantity },
-                diningOption = DiningOption.IN_HOUSE
-            )
-            transactions.add(0, newInHouseTx)
+            if (txItems.isNotEmpty()) {
+                transactions.add(
+                    0,
+                    Transaction(
+                        timestamp = sampleTimestamp + timestampOffset,
+                        items = txItems,
+                        totalAmount = txItems.sumOf { it.price * it.quantity },
+                        diningOption = option
+                    )
+                )
+            }
         }
 
-        val takeawayTxItems = takeawayArticles.map {
-            val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
-            TransactionItem(
-                name = it.articleName,
-                price = unitPrice,
-                quantity = it.totalQuantity
-            )
-        }.filter { it.quantity > 0 }
-
-        if (takeawayTxItems.isNotEmpty()) {
-            val newTakeawayTx = Transaction(
-                timestamp = sampleTimestamp + 1000L,
-                items = takeawayTxItems,
-                totalAmount = takeawayTxItems.sumOf { it.price * it.quantity },
-                diningOption = DiningOption.TAKEAWAY
-            )
-            transactions.add(0, newTakeawayTx)
-        }
+        addCategoryTransaction(inHouseArticles, 0L, DiningOption.IN_HOUSE)
+        addCategoryTransaction(takeawayArticles, 1000L, DiningOption.TAKEAWAY)
+        addCategoryTransaction(noVatArticles, 2000L, DiningOption.NO_VAT)
 
         transactions.sortByDescending { it.timestamp }
         saveTransactions()

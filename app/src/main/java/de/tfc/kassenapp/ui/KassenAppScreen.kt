@@ -677,7 +677,7 @@ fun KassenAppScreen(
 
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1f * viewModel.cartSizeScale)
                         .fillMaxWidth(),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 ) {
@@ -723,7 +723,7 @@ fun KassenAppScreen(
 
                 Surface(
                     modifier = Modifier
-                        .weight(1f)
+                        .weight(1f * viewModel.cartSizeScale)
                         .fillMaxHeight(),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
                 ) {
@@ -761,6 +761,7 @@ fun KassenAppScreen(
             themeMode = viewModel.themeMode,
             uiScale = viewModel.uiScale,
             articleSquareScale = viewModel.articleSquareScale,
+            cartSizeScale = viewModel.cartSizeScale,
             showVatOverlayEnabled = viewModel.showVatOverlayEnabled,
             onToggleVatOverlayEnabled = { viewModel.toggleVatOverlayEnabled(it) },
             printerEnabled = viewModel.printerEnabled,
@@ -798,6 +799,7 @@ fun KassenAppScreen(
             onThemeModeChange = { viewModel.updateThemeMode(it) },
             onUiScaleChange = { viewModel.updateUiScale(it) },
             onArticleSquareScaleChange = { viewModel.updateArticleSquareScale(it) },
+            onCartSizeScaleChange = { viewModel.updateCartSizeScale(it) },
             onOpenStatistics = { showStatisticsDialog = true },
             onClearArticlesClick = { showClearArticlesConfirm = true },
             onClearStatisticsClick = { showClearStatisticsConfirm = true },
@@ -1613,6 +1615,7 @@ fun SideMenuSheet(
     themeMode: ThemeMode,
     uiScale: Float,
     articleSquareScale: Float,
+    cartSizeScale: Float,
     showVatOverlayEnabled: Boolean,
     onToggleVatOverlayEnabled: (Boolean) -> Unit,
     printerEnabled: Boolean,
@@ -1625,6 +1628,7 @@ fun SideMenuSheet(
     onThemeModeChange: (ThemeMode) -> Unit,
     onUiScaleChange: (Float) -> Unit,
     onArticleSquareScaleChange: (Float) -> Unit,
+    onCartSizeScaleChange: (Float) -> Unit,
     onOpenStatistics: () -> Unit,
     onClearArticlesClick: () -> Unit,
     onClearStatisticsClick: () -> Unit,
@@ -1814,6 +1818,35 @@ fun SideMenuSheet(
                                     Slider(
                                         value = articleSquareScale,
                                         onValueChange = onArticleSquareScaleChange,
+                                        valueRange = 1.0f..2.0f,
+                                        steps = 9,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Warenkorbgröße",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = String.format(Locale.GERMAN, "%.1fx", cartSizeScale),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = cartSizeScale,
+                                        onValueChange = onCartSizeScaleChange,
                                         valueRange = 1.0f..2.0f,
                                         steps = 9,
                                         modifier = Modifier.fillMaxWidth()

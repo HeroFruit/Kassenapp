@@ -45,6 +45,9 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var articleSquareScale by mutableFloatStateOf(1.0f)
         private set
 
+    var cartSizeScale by mutableFloatStateOf(1.0f)
+        private set
+
     var showVatOverlayEnabled by mutableStateOf(true)
         private set
 
@@ -99,6 +102,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         }
         uiScale = prefs.getFloat("ui_scale", 1.0f)
         articleSquareScale = prefs.getFloat("article_square_scale", 1.0f)
+        cartSizeScale = prefs.getFloat("cart_size_scale", 1.0f)
         showVatOverlayEnabled = prefs.getBoolean("vat_overlay_enabled", true)
         printerEnabled = prefs.getBoolean("printer_enabled", false)
         selectedPrinterName = prefs.getString("printer_name", null)
@@ -121,6 +125,12 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         val rounded = ((scale * 10f).roundToInt() / 10f).coerceIn(1.0f, 2.0f)
         articleSquareScale = rounded
         prefs.edit { putFloat("article_square_scale", rounded) }
+    }
+
+    fun updateCartSizeScale(scale: Float) {
+        val rounded = ((scale * 10f).roundToInt() / 10f).coerceIn(1.0f, 2.0f)
+        cartSizeScale = rounded
+        prefs.edit { putFloat("cart_size_scale", rounded) }
     }
 
     fun toggleVatOverlayEnabled(enabled: Boolean) {

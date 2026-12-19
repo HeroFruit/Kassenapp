@@ -343,9 +343,9 @@ fun generatePdfData(
     if (vatBreakdown.totalGross > 0.0) {
         paint.textSize = 10f
         paint.isFakeBoldText = false
-        canvas.drawText("  • Im Haus (19% USt.): Brutto ${formatPrice(vatBreakdown.inHouseGross)} | Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)}", 40f, 115f, paint)
-        canvas.drawText("  • Zum Mitnehmen (7% USt.): Brutto ${formatPrice(vatBreakdown.takeawayGross)} | Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)}", 40f, 130f, paint)
-        canvas.drawText("  • Summe Netto: ${formatPrice(vatBreakdown.totalNet)} | Summe MwSt: ${formatPrice(vatBreakdown.totalVat)}", 40f, 145f, paint)
+        canvas.drawText("  • Im Haus (19% USt.): Brutto ${formatPrice(vatBreakdown.inHouseGross)} | Netto: ${formatPrice(vatBreakdown.inHouseNet)} | USt: ${formatPrice(vatBreakdown.inHouseVat)}", 40f, 115f, paint)
+        canvas.drawText("  • Zum Mitnehmen (7% USt.): Brutto ${formatPrice(vatBreakdown.takeawayGross)} | Netto: ${formatPrice(vatBreakdown.takeawayNet)} | USt: ${formatPrice(vatBreakdown.takeawayVat)}", 40f, 130f, paint)
+        canvas.drawText("  • Summe Netto: ${formatPrice(vatBreakdown.totalNet)} | Summe USt: ${formatPrice(vatBreakdown.totalVat)}", 40f, 145f, paint)
         y = 175f
     }
 
@@ -414,7 +414,7 @@ fun generatePdfData(
             if (dayVat.inHouseGross > 0.0) {
                 ensurePageSpace(16f)
                 canvas.drawText(
-                    "      • 19% USt.: ${formatPrice(dayVat.inHouseGross)} (Netto: ${formatPrice(dayVat.inHouseNet)} | MwSt: ${formatPrice(dayVat.inHouseVat)})",
+                    "      • 19% USt.: ${formatPrice(dayVat.inHouseGross)} (Netto: ${formatPrice(dayVat.inHouseNet)} | USt: ${formatPrice(dayVat.inHouseVat)})",
                     50f,
                     y,
                     paint
@@ -424,7 +424,7 @@ fun generatePdfData(
             if (dayVat.takeawayGross > 0.0) {
                 ensurePageSpace(16f)
                 canvas.drawText(
-                    "      • 7% USt.: ${formatPrice(dayVat.takeawayGross)} (Netto: ${formatPrice(dayVat.takeawayNet)} | MwSt: ${formatPrice(dayVat.takeawayVat)})",
+                    "      • 7% USt.: ${formatPrice(dayVat.takeawayGross)} (Netto: ${formatPrice(dayVat.takeawayNet)} | USt: ${formatPrice(dayVat.takeawayVat)})",
                     50f,
                     y,
                     paint
@@ -434,7 +434,7 @@ fun generatePdfData(
             ensurePageSpace(16f)
             paint.isFakeBoldText = true
             canvas.drawText(
-                "      • Summe Tag Netto / MwSt: Netto: ${formatPrice(dayVat.totalNet)} | MwSt: ${formatPrice(dayVat.totalVat)}",
+                "      • Summe Tag: Netto: ${formatPrice(dayVat.totalNet)} | USt: ${formatPrice(dayVat.totalVat)}",
                 50f,
                 y,
                 paint
@@ -488,20 +488,20 @@ fun generateCsvData(
         val dayVat = day.vatBreakdown
         if (dayVat.inHouseGross > 0.0 || dayVat.takeawayGross > 0.0) {
             if (dayVat.inHouseGross > 0.0) {
-                sb.append("$dateStr;Steuern Tag (19% USt.);;Brutto: ${formatPrice(dayVat.inHouseGross)};Netto: ${formatPrice(dayVat.inHouseNet)};MwSt: ${formatPrice(dayVat.inHouseVat)};\n")
+                sb.append("$dateStr;Steuern Tag (19% USt.);;Brutto: ${formatPrice(dayVat.inHouseGross)};Netto: ${formatPrice(dayVat.inHouseNet)};USt: ${formatPrice(dayVat.inHouseVat)};\n")
             }
             if (dayVat.takeawayGross > 0.0) {
-                sb.append("$dateStr;Steuern Tag (7% USt.);;Brutto: ${formatPrice(dayVat.takeawayGross)};Netto: ${formatPrice(dayVat.takeawayNet)};MwSt: ${formatPrice(dayVat.takeawayVat)};\n")
+                sb.append("$dateStr;Steuern Tag (7% USt.);;Brutto: ${formatPrice(dayVat.takeawayGross)};Netto: ${formatPrice(dayVat.takeawayNet)};USt: ${formatPrice(dayVat.takeawayVat)};\n")
             }
-            sb.append("$dateStr;Steuern Tag Summe;;Brutto: ${formatPrice(dayVat.totalGross)};Netto: ${formatPrice(dayVat.totalNet)};MwSt: ${formatPrice(dayVat.totalVat)};\n")
+            sb.append("$dateStr;Steuern Tag Summe;;Brutto: ${formatPrice(dayVat.totalGross)};Netto: ${formatPrice(dayVat.totalNet)};USt: ${formatPrice(dayVat.totalVat)};\n")
         }
     }
 
     sb.append("\nSteuerliche Aufschlüsselung;\n")
     if (vatBreakdown.totalGross > 0.0) {
-        sb.append("Im Haus (19% USt.);Brutto: ${formatPrice(vatBreakdown.inHouseGross)};Netto: ${formatPrice(vatBreakdown.inHouseNet)};MwSt: ${formatPrice(vatBreakdown.inHouseVat)}\n")
-        sb.append("Zum Mitnehmen (7% USt.);Brutto: ${formatPrice(vatBreakdown.takeawayGross)};Netto: ${formatPrice(vatBreakdown.takeawayNet)};MwSt: ${formatPrice(vatBreakdown.takeawayVat)}\n")
-        sb.append("Steuerpflichtig Summe;Brutto: ${formatPrice(vatBreakdown.totalGross)};Netto: ${formatPrice(vatBreakdown.totalNet)};MwSt: ${formatPrice(vatBreakdown.totalVat)}\n")
+        sb.append("Im Haus (19% USt.);Brutto: ${formatPrice(vatBreakdown.inHouseGross)};Netto: ${formatPrice(vatBreakdown.inHouseNet)};USt: ${formatPrice(vatBreakdown.inHouseVat)}\n")
+        sb.append("Zum Mitnehmen (7% USt.);Brutto: ${formatPrice(vatBreakdown.takeawayGross)};Netto: ${formatPrice(vatBreakdown.takeawayNet)};USt: ${formatPrice(vatBreakdown.takeawayVat)}\n")
+        sb.append("Steuerpflichtig Summe;Brutto: ${formatPrice(vatBreakdown.totalGross)};Netto: ${formatPrice(vatBreakdown.totalNet)};USt: ${formatPrice(vatBreakdown.totalVat)}\n")
     }
     sb.append("Gesamteinnahmen (inkl. 0%);Brutto: ${formatPrice(totalRevenue)};;\n")
 
@@ -2153,9 +2153,10 @@ fun StatisticsDialog(
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                text = "${dailySummaries.size} Tage aufgezeichnet",
-                                style = MaterialTheme.typography.titleMedium,
+                                text = "${dailySummaries.size} Tage\naufgezeichnet",
+                                style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
@@ -2190,7 +2191,7 @@ fun StatisticsDialog(
                             ) {
                                 Text("19% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${formatPrice(vatBreakdown.inHouseGross)} (Netto: ${formatPrice(vatBreakdown.inHouseNet)} | MwSt: ${formatPrice(vatBreakdown.inHouseVat)})",
+                                    "${formatPrice(vatBreakdown.inHouseGross)} (Netto: ${formatPrice(vatBreakdown.inHouseNet)} | USt: ${formatPrice(vatBreakdown.inHouseVat)})",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -2201,7 +2202,7 @@ fun StatisticsDialog(
                             ) {
                                 Text("7% USt.:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    "${formatPrice(vatBreakdown.takeawayGross)} (Netto: ${formatPrice(vatBreakdown.takeawayNet)} | MwSt: ${formatPrice(vatBreakdown.takeawayVat)})",
+                                    "${formatPrice(vatBreakdown.takeawayGross)} (Netto: ${formatPrice(vatBreakdown.takeawayNet)} | USt: ${formatPrice(vatBreakdown.takeawayVat)})",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
@@ -2212,9 +2213,9 @@ fun StatisticsDialog(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Text("Gesamt Netto / MwSt:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                Text("Gesamt:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                                 Text(
-                                    "Netto: ${formatPrice(vatBreakdown.totalNet)} | MwSt: ${formatPrice(vatBreakdown.totalVat)}",
+                                    "Netto: ${formatPrice(vatBreakdown.totalNet)} | USt: ${formatPrice(vatBreakdown.totalVat)}",
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -2802,7 +2803,7 @@ fun DailySalesCard(
                         ) {
                             Text("• 19% USt.:", style = MaterialTheme.typography.labelSmall)
                             Text(
-                                "${formatPrice(vat.inHouseGross)} (Netto: ${formatPrice(vat.inHouseNet)} | MwSt: ${formatPrice(vat.inHouseVat)})",
+                                "${formatPrice(vat.inHouseGross)} (Netto: ${formatPrice(vat.inHouseNet)} | USt: ${formatPrice(vat.inHouseVat)})",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2815,7 +2816,7 @@ fun DailySalesCard(
                         ) {
                             Text("• 7% USt.:", style = MaterialTheme.typography.labelSmall)
                             Text(
-                                "${formatPrice(vat.takeawayGross)} (Netto: ${formatPrice(vat.takeawayNet)} | MwSt: ${formatPrice(vat.takeawayVat)})",
+                                "${formatPrice(vat.takeawayGross)} (Netto: ${formatPrice(vat.takeawayNet)} | USt: ${formatPrice(vat.takeawayVat)})",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -2825,9 +2826,9 @@ fun DailySalesCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("• Summe Tag Netto / MwSt:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text("• Summe Tag:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         Text(
-                            "Netto: ${formatPrice(vat.totalNet)} | MwSt: ${formatPrice(vat.totalVat)}",
+                            "Netto: ${formatPrice(vat.totalNet)} | USt: ${formatPrice(vat.totalVat)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary

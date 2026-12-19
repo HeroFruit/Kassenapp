@@ -521,16 +521,10 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 cartItems.removeAt(index)
             }
         }
-        if (cartItems.isEmpty()) {
-            selectedDiningOption = null
-        }
     }
 
     fun removeEntireLineFromCart(cartItem: CartItem) {
         cartItems.removeAll { it.item.id == cartItem.item.id }
-        if (cartItems.isEmpty()) {
-            selectedDiningOption = null
-        }
     }
 
     fun clearCart() {

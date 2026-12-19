@@ -17,6 +17,11 @@ import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +31,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,13 +66,18 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -112,6 +123,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -1528,6 +1540,75 @@ fun CartItemRow(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun SideMenuSubMenuCard(
+    title: String,
+    icon: ImageVector,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        ),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleExpand)
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Einklappen" else "Ausklappen",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    content()
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 fun SideMenuSheet(
     themeMode: ThemeMode,
     uiScale: Float,
@@ -1549,6 +1630,11 @@ fun SideMenuSheet(
     onClearStatisticsClick: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    var layoutDesignExpanded by rememberSaveable { mutableStateOf(false) }
+    var ustExpanded by rememberSaveable { mutableStateOf(false) }
+    var printerExpanded by rememberSaveable { mutableStateOf(false) }
+    var databaseExpanded by rememberSaveable { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1618,43 +1704,9 @@ fun SideMenuSheet(
                         modifier = Modifier
                             .weight(1f)
                             .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Erscheinungsbild",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.SYSTEM,
-                                        onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
-                                        label = { Text("System") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.LIGHT,
-                                        onClick = { onThemeModeChange(ThemeMode.LIGHT) },
-                                        label = { Text("Hell") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    FilterChip(
-                                        selected = themeMode == ThemeMode.DARK,
-                                        onClick = { onThemeModeChange(ThemeMode.DARK) },
-                                        label = { Text("Dunkel") },
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
+                        // 1. "Statistik anzeigen"
                         item {
                             Button(
                                 onClick = {
@@ -1671,19 +1723,115 @@ fun SideMenuSheet(
                             }
                         }
 
-                        item { HorizontalDivider() }
-
+                        // 2. Layout/Design
                         item {
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                            SideMenuSubMenuCard(
+                                title = "Layout/Design",
+                                icon = Icons.Default.Palette,
+                                expanded = layoutDesignExpanded,
+                                onToggleExpand = { layoutDesignExpanded = !layoutDesignExpanded }
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "Erscheinungsbild",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        FilterChip(
+                                            selected = themeMode == ThemeMode.SYSTEM,
+                                            onClick = { onThemeModeChange(ThemeMode.SYSTEM) },
+                                            label = { Text("System") },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilterChip(
+                                            selected = themeMode == ThemeMode.LIGHT,
+                                            onClick = { onThemeModeChange(ThemeMode.LIGHT) },
+                                            label = { Text("Hell") },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        FilterChip(
+                                            selected = themeMode == ThemeMode.DARK,
+                                            onClick = { onThemeModeChange(ThemeMode.DARK) },
+                                            label = { Text("Dunkel") },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "UI-Skalierung",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = String.format(Locale.GERMAN, "%.1fx", uiScale),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = uiScale,
+                                        onValueChange = onUiScaleChange,
+                                        valueRange = 1.0f..2.0f,
+                                        steps = 9,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Artikelquadrat-Skalierung",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = String.format(Locale.GERMAN, "%.1fx", articleSquareScale),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = articleSquareScale,
+                                        onValueChange = onArticleSquareScaleChange,
+                                        valueRange = 1.0f..2.0f,
+                                        steps = 9,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+
+                        // 3. USt.
+                        item {
+                            SideMenuSubMenuCard(
+                                title = "USt.",
+                                icon = Icons.Default.Percent,
+                                expanded = ustExpanded,
+                                onToggleExpand = { ustExpanded = !ustExpanded }
                             ) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -1711,218 +1859,146 @@ fun SideMenuSheet(
                             }
                         }
 
-                        item { HorizontalDivider() }
-
+                        // 4. Bondrucker
                         item {
-                            Card(
-                                colors = CardDefaults.cardColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                                ),
-                                modifier = Modifier.fillMaxWidth()
+                            SideMenuSubMenuCard(
+                                title = "Bondrucker",
+                                icon = Icons.Default.Print,
+                                expanded = printerExpanded,
+                                onToggleExpand = { printerExpanded = !printerExpanded }
                             ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(end = 8.dp)
                                     ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .padding(end = 8.dp)
-                                        ) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-//                                                Icon(
-//                                                    imageVector = Icons.Default.Print,
-//                                                    contentDescription = null,
-//                                                    tint = MaterialTheme.colorScheme.primary,
-//                                                    modifier = Modifier.size(18.dp)
-//                                                )
-                                                Text(
-                                                    text = "Bondrucker",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            Text(
-                                                text = if (!selectedPrinterAddress.isNullOrBlank()) {
-                                                    "${selectedPrinterName ?: "Drucker"} ($selectedPrinterAddress)"
-                                                } else {
-                                                    "Kein Drucker ausgewählt"
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        Switch(
-                                            checked = printerEnabled,
-                                            onCheckedChange = onTogglePrinterEnabled
-                                        )
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = onSelectPrinterClick,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Bluetooth,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
                                         Text(
-                                            text = "Bluetooth-Drucker auswählen",
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1,
+                                            text = "Drucker aktivieren",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (!selectedPrinterAddress.isNullOrBlank()) {
+                                                "${selectedPrinterName ?: "Drucker"} ($selectedPrinterAddress)"
+                                            } else {
+                                                "Kein Drucker ausgewählt"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    Switch(
+                                        checked = printerEnabled,
+                                        onCheckedChange = onTogglePrinterEnabled
+                                    )
+                                }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column {
-                                            Text(
-                                                text = "Nächste Bestellnummer",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Text(
-                                                text = EscPosReceiptFormatter.formatOrderNumber(orderNumber),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
-                                        }
-                                        TextButton(onClick = onResetOrderNumberClick) {
-                                            Icon(
-                                                imageVector = Icons.Default.RestartAlt,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Zurücksetzen")
-                                        }
+                                OutlinedButton(
+                                    onClick = onSelectPrinterClick,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Bluetooth,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Bluetooth-Drucker auswählen",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "Nächste Bestellnummer",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = EscPosReceiptFormatter.formatOrderNumber(orderNumber),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    TextButton(onClick = onResetOrderNumberClick) {
+                                        Icon(
+                                            imageVector = Icons.Default.RestartAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text("Zurücksetzen")
                                     }
                                 }
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "UI-Skalierung",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = String.format(Locale.GERMAN, "%.1fx", uiScale),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Slider(
-                                    value = uiScale,
-                                    onValueChange = onUiScaleChange,
-                                    valueRange = 1.0f..2.0f,
-                                    steps = 9,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Artikelquadrat-Skalierung",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = String.format(Locale.GERMAN, "%.1fx", articleSquareScale),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Slider(
-                                    value = articleSquareScale,
-                                    onValueChange = onArticleSquareScaleChange,
-                                    valueRange = 1.0f..2.0f,
-                                    steps = 9,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
                             }
                         }
                     }
 
+                    // 5. Datenbank (Ganz unten!)
                     Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         HorizontalDivider(modifier = Modifier.padding(bottom = 4.dp))
 
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onClearArticlesClick()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RedButtonColor,
-                                contentColor = RedButtonTextColor
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
+                        SideMenuSubMenuCard(
+                            title = "Datenbank",
+                            icon = Icons.Default.Storage,
+                            expanded = databaseExpanded,
+                            onToggleExpand = { databaseExpanded = !databaseExpanded }
                         ) {
-                            Icon(Icons.Default.DeleteForever, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Artikel leeren", fontWeight = FontWeight.Bold)
-                        }
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onClearArticlesClick()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = RedButtonColor,
+                                    contentColor = RedButtonTextColor
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Artikel leeren", fontWeight = FontWeight.Bold)
+                            }
 
-                        Button(
-                            onClick = {
-                                onDismiss()
-                                onClearStatisticsClick()
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RedButtonColor,
-                                contentColor = RedButtonTextColor
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                        ) {
-                            Icon(Icons.Default.DeleteSweep, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Statistik leeren", fontWeight = FontWeight.Bold)
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onClearStatisticsClick()
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = RedButtonColor,
+                                    contentColor = RedButtonTextColor
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                            ) {
+                                Icon(Icons.Default.DeleteSweep, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Statistik leeren", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

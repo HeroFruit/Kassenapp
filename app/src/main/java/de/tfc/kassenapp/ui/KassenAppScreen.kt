@@ -122,14 +122,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -1178,6 +1183,46 @@ fun CatalogGridSection(
 }
 
 @Composable
+fun AutoResizedText(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    textAlign: TextAlign? = null,
+    maxLines: Int = 2,
+    minFontSize: TextUnit = 9.sp
+) {
+    var resizedTextStyle by remember(text, style) { mutableStateOf(style) }
+    var shouldDraw by remember(text, style) { mutableStateOf(false) }
+
+    Text(
+        text = text,
+        modifier = modifier.drawWithContent {
+            if (shouldDraw) {
+                drawContent()
+            }
+        },
+        color = color,
+        fontWeight = fontWeight,
+        textAlign = textAlign,
+        maxLines = maxLines,
+        softWrap = true,
+        overflow = TextOverflow.Ellipsis,
+        style = resizedTextStyle,
+        onTextLayout = { result ->
+            if (result.hasVisualOverflow && resizedTextStyle.fontSize > minFontSize) {
+                resizedTextStyle = resizedTextStyle.copy(
+                    fontSize = (resizedTextStyle.fontSize.value * 0.9f).sp
+                )
+            } else {
+                shouldDraw = true
+            }
+        }
+    )
+}
+
+@Composable
 fun ItemSquareCard(
     item: CatalogItem,
     onClick: () -> Unit,
@@ -1206,15 +1251,24 @@ fun ItemSquareCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
+            val baseFontSize = when {
+                item.name.length > 15 -> (11 * scale).sp
+                item.name.length > 10 -> (13 * scale).sp
+                item.name.length > 7 -> (14.5 * scale).sp
+                else -> (16 * scale).sp
+            }
+
+            AutoResizedText(
                 text = item.name,
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = (16 * scale).sp
+                    fontSize = baseFontSize,
+                    lineBreak = LineBreak.Heading,
+                    hyphens = Hyphens.Auto
                 ),
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                minFontSize = (9 * scale).sp,
                 modifier = Modifier.padding(top = (4 * scale).dp)
             )
 

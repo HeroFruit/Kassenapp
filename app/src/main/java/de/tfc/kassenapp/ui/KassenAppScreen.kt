@@ -1037,26 +1037,29 @@ fun CatalogGridSection(
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Artikel",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
 
-                IconButton(onClick = onOpenSideMenu) {
+                IconButton(onClick = onOpenSideMenu,
+                        modifier = Modifier.size(56.dp)
+                ) {
                     Icon(
                         imageVector = Icons.Default.Menu,
                         contentDescription = "Menü öffnen",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp)
                     )
                 }
             }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
             val minCardSize = 100.dp * articleSquareScale
 
@@ -1295,7 +1298,7 @@ fun CartSection(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(12.dp)
+            .padding(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1693,10 +1696,13 @@ fun SideMenuSheet(
                                 )
                             }
 
-                            IconButton(onClick = onDismiss) {
+                            IconButton(onClick = onDismiss,
+                                    modifier = Modifier.size(56.dp)
+                            ) {
                                 Icon(
                                     Icons.Default.Close,
-                                    contentDescription = "Schließen"
+                                    contentDescription = "Schließen",
+                                    modifier = Modifier.size(36.dp)
                                 )
                             }
                         }
@@ -2090,7 +2096,8 @@ fun StatisticsDialog(
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Zurück"
+                                contentDescription = "Zurück",
+                                modifier = Modifier.size(36.dp)
                             )
                         }
                     },

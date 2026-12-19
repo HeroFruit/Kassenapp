@@ -57,6 +57,15 @@ class KassenAppTest {
     }
 
     @Test
+    fun testTransactionOrderNumber() {
+        val items = listOf(
+            TransactionItem(name = "Kaffee", price = 2.50, quantity = 1)
+        )
+        val tx = Transaction(items = items, totalAmount = 2.50, orderNumber = 42)
+        assertEquals(42, tx.orderNumber)
+    }
+
+    @Test
     fun testVatBreakdownCalculations() {
         val inHouseTx = Transaction(
             items = listOf(TransactionItem(name = "Kaffee", price = 11.90, quantity = 1)),

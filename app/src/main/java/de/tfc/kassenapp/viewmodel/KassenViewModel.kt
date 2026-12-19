@@ -78,6 +78,9 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var lastFailedPrintJob by mutableStateOf<PrintJob?>(null)
         private set
 
+    var lastPrintJob by mutableStateOf<PrintJob?>(null)
+        private set
+
     var printerErrorMessage by mutableStateOf<String?>(null)
         private set
 
@@ -184,6 +187,26 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         val address = selectedPrinterAddress
         if (address.isNullOrBlank()) {
             printerErrorMessage = "Kein Bluetooth-Drucker ausgewählt."
+            return
+        }
+        sendPrintJob(address, job)
+    }
+
+    fun printLastReceipt() {
+        val address = selectedPrinterAddress
+        if (address.isNullOrBlank()) {
+            printerErrorMessage = "Kein Bluetooth-Drucker ausgewählt."
+            return
+        }
+        val job = lastPrintJob ?: transactions.firstOrNull()?.let { tx ->
+            PrintJob(
+                orderNumber = tx.orderNumber,
+                items = tx.items,
+                timestamp = tx.timestamp
+            )
+        }
+        if (job == null) {
+            printerErrorMessage = "Kein letzter Bon vorhanden."
             return
         }
         sendPrintJob(address, job)
@@ -308,6 +331,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                         DiningOption.IN_HOUSE
                     }
 
+                    val orderNumberVal = if (obj.has("orderNumber")) obj.getInt("orderNumber") else 1
+
                     val itemsArr = obj.getJSONArray("items")
                     val txItems = mutableListOf<TransactionItem>()
                     for (j in 0 until itemsArr.length()) {
@@ -327,7 +352,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                             timestamp = timestamp,
                             items = txItems,
                             totalAmount = totalAmount,
-                            diningOption = diningOpt
+                            diningOption = diningOpt,
+                            orderNumber = orderNumberVal
                         )
                     )
                 }
@@ -350,6 +376,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 obj.put("timestamp", tx.timestamp)
                 obj.put("totalAmount", tx.totalAmount)
                 obj.put("diningOption", tx.diningOption.name)
+                obj.put("orderNumber", tx.orderNumber)
 
                 val itemsArr = JSONArray()
                 for (txItem in tx.items) {
@@ -395,20 +422,23 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             timestamp = now,
             items = txItems,
             totalAmount = totalPrice,
-            diningOption = diningOpt
+            diningOption = diningOpt,
+            orderNumber = currentOrderNumber
         )
 
         transactions.add(0, newTransaction)
         saveTransactions()
         cartItems.clear()
 
+        val job = PrintJob(
+            orderNumber = currentOrderNumber,
+            items = txItems,
+            timestamp = now
+        )
+        lastPrintJob = job
+
         if (printerEnabled) {
             val address = selectedPrinterAddress
-            val job = PrintJob(
-                orderNumber = currentOrderNumber,
-                items = txItems,
-                timestamp = now
-            )
             if (!address.isNullOrBlank()) {
                 sendPrintJob(address, job)
             } else {

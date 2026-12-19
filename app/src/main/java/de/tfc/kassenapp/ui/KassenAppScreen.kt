@@ -801,6 +801,7 @@ fun KassenAppScreen(
                     showPrinterSelectionDialog = true
                 }
             },
+            onPrintLastReceipt = { viewModel.printLastReceipt() },
             onResetOrderNumberClick = { showResetOrderNumberConfirm = true },
             onThemeModeChange = { viewModel.updateThemeMode(it) },
             onUiScaleChange = { viewModel.updateUiScale(it) },
@@ -1686,6 +1687,7 @@ fun SideMenuSheet(
     orderNumber: Int,
     onTogglePrinterEnabled: (Boolean) -> Unit,
     onSelectPrinterClick: () -> Unit,
+    onPrintLastReceipt: () -> Unit,
     onResetOrderNumberClick: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onUiScaleChange: (Float) -> Unit,
@@ -2010,6 +2012,24 @@ fun SideMenuSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Bluetooth-Drucker auswählen",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = onPrintLastReceipt,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Print,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Letzten Bon nochmals drucken",
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

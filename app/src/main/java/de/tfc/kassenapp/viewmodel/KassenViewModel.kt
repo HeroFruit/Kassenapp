@@ -4,17 +4,25 @@ import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
 import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.model.TransactionItem
+import de.tfc.kassenapp.printer.BluetoothEscPosPrinter
+import de.tfc.kassenapp.printer.EscPosReceiptFormatter
+import de.tfc.kassenapp.printer.PrintJob
+import de.tfc.kassenapp.printer.PrintResult
+import de.tfc.kassenapp.printer.PrinterDevice
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -22,6 +30,7 @@ import kotlin.math.roundToInt
 class KassenViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("kassenapp_prefs", Context.MODE_PRIVATE)
+    private val bluetoothPrinter = BluetoothEscPosPrinter(application)
 
     val catalogItems = mutableStateListOf<CatalogItem>()
     val cartItems = mutableStateListOf<CartItem>()
@@ -48,6 +57,27 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var pendingItemToAdd by mutableStateOf<CatalogItem?>(null)
         private set
 
+    var printerEnabled by mutableStateOf(false)
+        private set
+
+    var selectedPrinterName by mutableStateOf<String?>(null)
+        private set
+
+    var selectedPrinterAddress by mutableStateOf<String?>(null)
+        private set
+
+    var orderNumber by mutableIntStateOf(1)
+        private set
+
+    var isPrinting by mutableStateOf(false)
+        private set
+
+    var lastFailedPrintJob by mutableStateOf<PrintJob?>(null)
+        private set
+
+    var printerErrorMessage by mutableStateOf<String?>(null)
+        private set
+
     val totalPrice: Double
         get() = cartItems.sumOf { it.totalPrice }
 
@@ -70,6 +100,10 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         uiScale = prefs.getFloat("ui_scale", 1.0f)
         articleSquareScale = prefs.getFloat("article_square_scale", 1.0f)
         showVatOverlayEnabled = prefs.getBoolean("vat_overlay_enabled", true)
+        printerEnabled = prefs.getBoolean("printer_enabled", false)
+        selectedPrinterName = prefs.getString("printer_name", null)
+        selectedPrinterAddress = prefs.getString("printer_address", null)
+        orderNumber = prefs.getInt("next_order_number", 1).coerceAtLeast(1)
     }
 
     fun updateThemeMode(mode: ThemeMode) {
@@ -96,6 +130,92 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             isVatOverlayVisible = false
             pendingItemToAdd = null
             selectedDiningOption = null
+        }
+    }
+
+    fun togglePrinterEnabled(enabled: Boolean) {
+        printerEnabled = enabled
+        prefs.edit { putBoolean("printer_enabled", enabled) }
+        if (!enabled) {
+            printerErrorMessage = null
+        }
+    }
+
+    fun selectPrinter(device: PrinterDevice) {
+        selectedPrinterName = device.name
+        selectedPrinterAddress = device.address
+        prefs.edit {
+            putString("printer_name", device.name)
+            putString("printer_address", device.address)
+        }
+    }
+
+    fun clearSelectedPrinter() {
+        selectedPrinterName = null
+        selectedPrinterAddress = null
+        prefs.edit {
+            remove("printer_name")
+            remove("printer_address")
+        }
+        bluetoothPrinter.disconnect()
+    }
+
+    fun resetOrderNumber() {
+        orderNumber = 1
+        prefs.edit { putInt("next_order_number", 1) }
+    }
+
+    fun clearPrinterError() {
+        printerErrorMessage = null
+    }
+
+    fun retryLastPrint() {
+        val job = lastFailedPrintJob ?: return
+        val address = selectedPrinterAddress
+        if (address.isNullOrBlank()) {
+            printerErrorMessage = "Kein Bluetooth-Drucker ausgewählt."
+            return
+        }
+        sendPrintJob(address, job)
+    }
+
+    fun isBluetoothSupported(): Boolean = bluetoothPrinter.isBluetoothSupported()
+
+    fun isBluetoothEnabled(): Boolean = bluetoothPrinter.isBluetoothEnabled()
+
+    fun hasBluetoothConnectPermission(): Boolean = bluetoothPrinter.hasConnectPermission()
+
+    fun hasBluetoothScanPermission(): Boolean = bluetoothPrinter.hasScanPermission()
+
+    fun getPairedPrinters(): List<PrinterDevice> = bluetoothPrinter.getPairedPrinters()
+
+    fun startPrinterDiscovery(): Boolean = bluetoothPrinter.startDiscovery()
+
+    fun cancelPrinterDiscovery() = bluetoothPrinter.cancelDiscovery()
+
+    private fun sendPrintJob(address: String, job: PrintJob) {
+        viewModelScope.launch {
+            isPrinting = true
+            try {
+                val bytes = EscPosReceiptFormatter.buildReceiptBytes(
+                    orderNumber = job.orderNumber,
+                    items = job.items,
+                    timestamp = job.timestamp
+                )
+                when (val result = bluetoothPrinter.printReceipt(address, bytes)) {
+                    is PrintResult.Success -> {
+                        if (lastFailedPrintJob == job) {
+                            lastFailedPrintJob = null
+                        }
+                    }
+                    is PrintResult.Error -> {
+                        lastFailedPrintJob = job
+                        printerErrorMessage = "Bon ${EscPosReceiptFormatter.formatOrderNumber(job.orderNumber)}: ${result.message}"
+                    }
+                }
+            } finally {
+                isPrinting = false
+            }
         }
     }
 
@@ -256,8 +376,13 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             DiningOption.NO_VAT
         }
 
+        val now = System.currentTimeMillis()
+        val currentOrderNumber = orderNumber
+        orderNumber = currentOrderNumber + 1
+        prefs.edit { putInt("next_order_number", orderNumber) }
+
         val newTransaction = Transaction(
-            timestamp = System.currentTimeMillis(),
+            timestamp = now,
             items = txItems,
             totalAmount = totalPrice,
             diningOption = diningOpt
@@ -266,6 +391,21 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         transactions.add(0, newTransaction)
         saveTransactions()
         cartItems.clear()
+
+        if (printerEnabled) {
+            val address = selectedPrinterAddress
+            val job = PrintJob(
+                orderNumber = currentOrderNumber,
+                items = txItems,
+                timestamp = now
+            )
+            if (!address.isNullOrBlank()) {
+                sendPrintJob(address, job)
+            } else {
+                lastFailedPrintJob = job
+                printerErrorMessage = "Bondrucker aktiv, aber kein Drucker ausgewählt."
+            }
+        }
         return true
     }
 
@@ -410,5 +550,11 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         catalogItems.removeAll { it.id == item.id }
         cartItems.removeAll { it.item.id == item.id }
         saveCatalog()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        bluetoothPrinter.cancelDiscovery()
+        bluetoothPrinter.disconnect()
     }
 }

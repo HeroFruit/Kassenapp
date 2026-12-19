@@ -1,7 +1,13 @@
 package de.tfc.kassenapp.ui
 
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
@@ -9,6 +15,8 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,9 +48,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Bluetooth
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
@@ -52,14 +63,17 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
@@ -73,6 +87,10 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -81,8 +99,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -101,11 +122,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
 import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
+import de.tfc.kassenapp.printer.BluetoothEscPosPrinter
+import de.tfc.kassenapp.printer.EscPosReceiptFormatter
+import de.tfc.kassenapp.printer.PrinterDevice
 import de.tfc.kassenapp.viewmodel.KassenViewModel
 import org.json.JSONArray
 import org.json.JSONObject
@@ -565,6 +590,40 @@ fun KassenAppScreen(
     var showClearArticlesConfirm by rememberSaveable { mutableStateOf(false) }
     var showClearStatisticsConfirm by rememberSaveable { mutableStateOf(false) }
     var showChangeCalculatorDialog by rememberSaveable { mutableStateOf(false) }
+    var showPrinterSelectionDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetOrderNumberConfirm by rememberSaveable { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val bluetoothConnectPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        val allGranted = permissions.values.all { it }
+        if (allGranted) {
+            showPrinterSelectionDialog = true
+        } else {
+            Toast.makeText(
+                context,
+                "Bluetooth-Berechtigung wird benötigt, um einen Drucker auszuwählen.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    LaunchedEffect(viewModel.printerErrorMessage) {
+        val message = viewModel.printerErrorMessage ?: return@LaunchedEffect
+        val canRetry = viewModel.lastFailedPrintJob != null
+        val result = snackbarHostState.showSnackbar(
+            message = message,
+            actionLabel = if (canRetry) "Nochmal" else null,
+            duration = SnackbarDuration.Long
+        )
+        viewModel.clearPrinterError()
+        if (result == SnackbarResult.ActionPerformed && canRetry) {
+            viewModel.retryLastPrint()
+        }
+    }
 
     val itemToEdit = viewModel.catalogItems.find { it.id == itemToEditId }
     val itemForContextMenu = viewModel.catalogItems.find { it.id == itemForContextMenuId }
@@ -574,6 +633,7 @@ fun KassenAppScreen(
     val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
 
     Scaffold(
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         modifier = modifier
     ) { innerPadding ->
         if (isPortrait) {
@@ -691,6 +751,38 @@ fun KassenAppScreen(
             articleSquareScale = viewModel.articleSquareScale,
             showVatOverlayEnabled = viewModel.showVatOverlayEnabled,
             onToggleVatOverlayEnabled = { viewModel.toggleVatOverlayEnabled(it) },
+            printerEnabled = viewModel.printerEnabled,
+            selectedPrinterName = viewModel.selectedPrinterName,
+            selectedPrinterAddress = viewModel.selectedPrinterAddress,
+            orderNumber = viewModel.orderNumber,
+            onTogglePrinterEnabled = { enabled ->
+                viewModel.togglePrinterEnabled(enabled)
+                if (enabled && !viewModel.hasBluetoothConnectPermission()) {
+                    val perms = BluetoothEscPosPrinter.requiredConnectPermissions()
+                    if (perms.isNotEmpty()) {
+                        bluetoothConnectPermissionLauncher.launch(perms)
+                    }
+                }
+            },
+            onSelectPrinterClick = {
+                if (!viewModel.isBluetoothSupported()) {
+                    Toast.makeText(
+                        context,
+                        "Dieses Gerät unterstützt kein Bluetooth.",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                } else if (!viewModel.hasBluetoothConnectPermission()) {
+                    val perms = BluetoothEscPosPrinter.requiredConnectPermissions()
+                    if (perms.isNotEmpty()) {
+                        bluetoothConnectPermissionLauncher.launch(perms)
+                    } else {
+                        showPrinterSelectionDialog = true
+                    }
+                } else {
+                    showPrinterSelectionDialog = true
+                }
+            },
+            onResetOrderNumberClick = { showResetOrderNumberConfirm = true },
             onThemeModeChange = { viewModel.updateThemeMode(it) },
             onUiScaleChange = { viewModel.updateUiScale(it) },
             onArticleSquareScaleChange = { viewModel.updateArticleSquareScale(it) },
@@ -698,6 +790,59 @@ fun KassenAppScreen(
             onClearArticlesClick = { showClearArticlesConfirm = true },
             onClearStatisticsClick = { showClearStatisticsConfirm = true },
             onDismiss = { showSideMenu = false }
+        )
+    }
+
+    // Bluetooth-Drucker Auswahl-Dialog
+    if (showPrinterSelectionDialog) {
+        PrinterSelectionDialog(
+            viewModel = viewModel,
+            selectedPrinterAddress = viewModel.selectedPrinterAddress,
+            onSelectPrinter = { device ->
+                viewModel.selectPrinter(device)
+                showPrinterSelectionDialog = false
+                Toast.makeText(
+                    context,
+                    "Drucker gespeichert: ${device.name}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onClearPrinter = {
+                viewModel.clearSelectedPrinter()
+                showPrinterSelectionDialog = false
+            },
+            onDismiss = { showPrinterSelectionDialog = false }
+        )
+    }
+
+    // Bestätigung: Bestellnummer zurücksetzen
+    if (showResetOrderNumberConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetOrderNumberConfirm = false },
+            title = { Text("Bestellnummer zurücksetzen") },
+            text = {
+                Text("Möchten Sie die fortlaufende Bestellnummer wieder auf ${EscPosReceiptFormatter.formatOrderNumber(1)} zurücksetzen?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetOrderNumber()
+                        showResetOrderNumberConfirm = false
+                        Toast.makeText(
+                            context,
+                            "Bestellnummer auf ${EscPosReceiptFormatter.formatOrderNumber(1)} zurückgesetzt.",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                ) {
+                    Text("Zurücksetzen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showResetOrderNumberConfirm = false }) {
+                    Text("Abbrechen")
+                }
+            }
         )
     }
 
@@ -1389,6 +1534,13 @@ fun SideMenuSheet(
     articleSquareScale: Float,
     showVatOverlayEnabled: Boolean,
     onToggleVatOverlayEnabled: (Boolean) -> Unit,
+    printerEnabled: Boolean,
+    selectedPrinterName: String?,
+    selectedPrinterAddress: String?,
+    orderNumber: Int,
+    onTogglePrinterEnabled: (Boolean) -> Unit,
+    onSelectPrinterClick: () -> Unit,
+    onResetOrderNumberClick: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onUiScaleChange: (Float) -> Unit,
     onArticleSquareScaleChange: (Float) -> Unit,
@@ -1504,6 +1656,24 @@ fun SideMenuSheet(
                         item { HorizontalDivider() }
 
                         item {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    onOpenStatistics()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                            ) {
+                                Icon(Icons.Default.BarChart, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
                             Card(
                                 colors = CardDefaults.cardColors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -1537,6 +1707,115 @@ fun SideMenuSheet(
                                         checked = showVatOverlayEnabled,
                                         onCheckedChange = onToggleVatOverlayEnabled
                                     )
+                                }
+                            }
+                        }
+
+                        item { HorizontalDivider() }
+
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+//                                                Icon(
+//                                                    imageVector = Icons.Default.Print,
+//                                                    contentDescription = null,
+//                                                    tint = MaterialTheme.colorScheme.primary,
+//                                                    modifier = Modifier.size(18.dp)
+//                                                )
+                                                Text(
+                                                    text = "Bondrucker",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Text(
+                                                text = if (!selectedPrinterAddress.isNullOrBlank()) {
+                                                    "${selectedPrinterName ?: "Drucker"} ($selectedPrinterAddress)"
+                                                } else {
+                                                    "Kein Drucker ausgewählt"
+                                                },
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Switch(
+                                            checked = printerEnabled,
+                                            onCheckedChange = onTogglePrinterEnabled
+                                        )
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = onSelectPrinterClick,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Bluetooth,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = "Bluetooth-Drucker auswählen",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(
+                                                text = "Nächste Bestellnummer",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Text(
+                                                text = EscPosReceiptFormatter.formatOrderNumber(orderNumber),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                        TextButton(onClick = onResetOrderNumberClick) {
+                                            Icon(
+                                                imageVector = Icons.Default.RestartAlt,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(4.dp))
+                                            Text("Zurücksetzen")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1600,24 +1879,6 @@ fun SideMenuSheet(
                                     steps = 9,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                            }
-                        }
-
-                        item { HorizontalDivider() }
-
-                        item {
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenStatistics()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.BarChart, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -3076,6 +3337,306 @@ fun ChangeCalculatorDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@SuppressLint("MissingPermission")
+@Composable
+fun PrinterSelectionDialog(
+    viewModel: KassenViewModel,
+    selectedPrinterAddress: String?,
+    onSelectPrinter: (PrinterDevice) -> Unit,
+    onClearPrinter: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val pairedPrinters = remember { mutableStateListOf<PrinterDevice>() }
+    val discoveredPrinters = remember { mutableStateListOf<PrinterDevice>() }
+    var isScanning by remember { mutableStateOf(false) }
+
+    val bluetoothEnabled = viewModel.isBluetoothEnabled()
+
+    fun refreshPaired() {
+        pairedPrinters.clear()
+        pairedPrinters.addAll(viewModel.getPairedPrinters())
+    }
+
+    LaunchedEffect(Unit) {
+        refreshPaired()
+    }
+
+    val scanPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.values.all { it }) {
+            discoveredPrinters.clear()
+            isScanning = viewModel.startPrinterDiscovery()
+            if (!isScanning) {
+                Toast.makeText(
+                    context,
+                    "Bluetooth-Suche konnte nicht gestartet werden.",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                "Berechtigung für die Bluetooth-Suche wurde verweigert.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
+
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    BluetoothDevice.ACTION_FOUND -> {
+                        val device = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        } ?: return
+                        if (!viewModel.hasBluetoothConnectPermission()) return
+                        val address = device.address ?: return
+                        val name = try {
+                            device.name?.takeIf { it.isNotBlank() } ?: "Unbekanntes Gerät"
+                        } catch (_: SecurityException) {
+                            "Unbekanntes Gerät"
+                        }
+                        val alreadyListed = pairedPrinters.any { it.address == address } ||
+                            discoveredPrinters.any { it.address == address }
+                        if (!alreadyListed) {
+                            discoveredPrinters.add(PrinterDevice(name = name, address = address))
+                        }
+                    }
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        isScanning = false
+                    }
+                }
+            }
+        }
+
+        val filter = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
+
+        onDispose {
+            viewModel.cancelPrinterDiscovery()
+            try {
+                context.unregisterReceiver(receiver)
+            } catch (_: IllegalArgumentException) {
+                // Bereits abgemeldet
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bluetooth,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text("Bluetooth-Drucker wählen", fontWeight = FontWeight.Bold)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (!bluetoothEnabled) {
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Bluetooth ist derzeit ausgeschaltet. Bitte in den Android-Einstellungen aktivieren.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Gekoppelte Geräte",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    TextButton(onClick = { refreshPaired() }) {
+                        Text("Aktualisieren")
+                    }
+                }
+
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                ) {
+                    if (pairedPrinters.isEmpty()) {
+                        item {
+                            Text(
+                                text = "Keine gekoppelten Bluetooth-Geräte gefunden. Bitte Drucker zunächst in den Android-Bluetooth-Einstellungen koppeln oder unten suchen.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                    } else {
+                        items(pairedPrinters, key = { "paired_${it.address}" }) { device ->
+                            PrinterDeviceRow(
+                                device = device,
+                                isSelected = device.address == selectedPrinterAddress,
+                                onClick = { onSelectPrinter(device) }
+                            )
+                        }
+                    }
+
+                    if (discoveredPrinters.isNotEmpty()) {
+                        item {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                            Text(
+                                text = "Gefundene Geräte",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(bottom = 4.dp)
+                            )
+                        }
+                        items(discoveredPrinters, key = { "found_${it.address}" }) { device ->
+                            PrinterDeviceRow(
+                                device = device,
+                                isSelected = device.address == selectedPrinterAddress,
+                                onClick = { onSelectPrinter(device) }
+                            )
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        if (isScanning) {
+                            viewModel.cancelPrinterDiscovery()
+                            isScanning = false
+                        } else if (!viewModel.hasBluetoothScanPermission()) {
+                            scanPermissionLauncher.launch(BluetoothEscPosPrinter.requiredScanPermissions())
+                        } else {
+                            discoveredPrinters.clear()
+                            isScanning = viewModel.startPrinterDiscovery()
+                            if (!isScanning && !viewModel.isBluetoothEnabled()) {
+                                Toast.makeText(
+                                    context,
+                                    "Bitte zuerst Bluetooth einschalten.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (isScanning) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Suche stoppen")
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.BluetoothSearching,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Nach Geräten suchen")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (!selectedPrinterAddress.isNullOrBlank()) {
+                TextButton(
+                    onClick = onClearPrinter,
+                    colors = ButtonDefaults.textButtonColors(contentColor = RedButtonColor)
+                ) {
+                    Text("Auswahl entfernen")
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Schließen")
+            }
+        }
+    )
+}
+
+@Composable
+private fun PrinterDeviceRow(
+    device: PrinterDevice,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    OutlinedCard(
+        onClick = onClick,
+        colors = CardDefaults.outlinedCardColors(
+            containerColor = if (isSelected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surface
+            }
+        ),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = device.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = device.address,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (isSelected) {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = "Ausgewählt",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
             }
         }
     }

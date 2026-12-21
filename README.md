@@ -1,4 +1,4 @@
-# Kassenapp USt🛒
+# Kassenapp 🛒
 
 Eine moderne, effiziente und benutzerfreundliche Kassenanwendung für Android, entwickelt mit **Jetpack Compose** und **Material 3**.
 
@@ -24,7 +24,7 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
     *   Kacheln für Geldscheine und Münzen (`50 €` bis `0,10 €`) mit Zähler-Schildchen (`1x`, `2x`...).
     *   Schnellauswahl-Buttons für *„Passt genau“* und *„Gegeben zurücksetzen“*.
     *   Automatische Berechnung des Rückgelds bzw. des noch zu zahlenden Restbetrags.
-*   **„Nächster Kunde“ Button:** Speichert die aktuelle Bestellung mit Zeitstempel, Einzelpreisen, Verzehrart und Gesamtsumme in die lokale Datenbank, schließt den Verkauf ab und leert den Warenkorb.
+*   **„Nächster Kunde“ Button:** Speichert die aktuelle Bestellung mit Zeitstempel, Einzelpreisen, Verzehrart und Gesamtsumme in die lokale Datenbank, schließt den Verkauf ab, druckt bei aktiviertem Bondrucker automatisch einen Bon und leert den Warenkorb.
 
 ### 3. Responsive Layout, Rotationsschutz & Display-Verhalten
 *   **Hoch- & Querformat-Anpassung:**
@@ -48,10 +48,20 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
 *   **Statistik-Datenbank leeren:** Vollflächig roter Button im Seitenmenü mit Sicherheitsbestätigung.
 
 ### 5. Seitenmenü & Personalisierung
+*   **Gegliederte Untermenüs:** Übersichtliche Unterteilung aller Einstellungen im Seitenmenü in ausklappbare Kategorien (*Layout/Design*, *USt.*, *Bondrucker*, *Datenbank*).
 *   **Erscheinungsbild:** Umschalten zwischen **Hell (Light Mode)**, **Dunkel (Dark Mode)** und **Systemstandard**.
 *   **USt.-Overlay Schalter:** Schalter zum Ein-/Ausschalten des automatischen Overlays vor dem ersten Artikel-Hinzufügen.
 *   **UI-Skalierung:** Stufenloser Slider von **1,0x bis 2,0x** in 0,1-Schritten zur Skalierung der gesamten Benutzeroberfläche.
 *   **Artikelquadrat-Skalierung:** Eigener Slider von **1,0x bis 2,0x** in 0,1-Schritten.
+*   **Warenkorbgröße-Skalierung:** Eigener Slider von **1,0x bis 2,0x** in 0,1-Schritten zur individuellen Breitenanpassung des Warenkorbs.
+
+### 6. Bluetooth ESC/POS Bondrucker & Bon-Verwaltung
+*   **ESC/POS Bondrucker-Unterstützung:** Nahtlose Anbindung von Bluetooth-Thermodruckern zur Warenausgabe und Bon-Erstellung.
+*   **Bluetooth-Gerätesuche & Auswahldialog:** Integrierter Auswahldialog zur automatischen Suche und Kopplung verfügbarer Bluetooth-Drucker.
+*   **Automatischer Bon-Druck:** Bei aktiviertem Drucker wird beim Kassierabschluss (*„Nächster Kunde“*) automatisch ein formatierter Kassenbon gedruckt.
+*   **Letzten Bon nochmals drucken:** Funktion im Seitenmenü zum erneuten Ausgeben/Nachdrucken des letzten getätigten Bons.
+*   **Anpassbare Bon-Kopfzeilen:** Individuelle Konfiguration von zwei Kopfzeilen (z. B. Vereins- oder Firmenname) über einen Bearbeitungsdialog im Seitenmenü.
+*   **Fortlaufende Bestellnummer:** Automatische Vergabe und Ausdruck fortlaufender Bestellnummern auf Bons (inkl. Zurücksetz-Möglichkeit).
 
 ---
 
@@ -60,6 +70,7 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
 *   **Architektur:** MVVM (Model-View-ViewModel) mit `AndroidViewModel`.
 *   **Datenpersistenz:** Lokale Datenspeicherung über `SharedPreferences` und `JSON`-Serialisierung.
 *   **State-Retention:** Kaskadierender Rotationsschutz via `rememberSaveable` und Android-Config-Changes.
+*   **Bluetooth & Bondrucker:** Native Bluetooth-SPP Anbindung mit ESC/POS-Formatierung für Thermodrucker.
 *   **PDF & Datei-Export:** Native Android `PdfDocument` & `MediaStore` Integration ohne schwere Drittanbieter-Bibliotheken.
 *   **App-Icon:** Eigenes vektorbasiertes Adaptive Icon im grünen Verlauf.
 *   **Min SDK:** API 27 (Android 8.1) | **Target SDK:** API 37 (Android 15/16).

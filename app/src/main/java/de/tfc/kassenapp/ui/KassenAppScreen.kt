@@ -2217,6 +2217,7 @@ fun StatisticsDialog(
                     actions = {
                         Button(
                             onClick = { showExportDialog = true },
+                            modifier = Modifier.padding(end = 12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Icon(
@@ -3150,7 +3151,7 @@ fun ChangeCalculatorDialog(
                     },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, modifier = Modifier.size(36.dp), contentDescription = "Zurück")
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(

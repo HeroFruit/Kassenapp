@@ -78,6 +78,7 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
 ---
 
 ## 🚀 Installation & Start
+Unter https://github.com/HeroFruit/Kassenapp/releases neuste APK runterladen oder:
 1. Repository klonen oder als ZIP herunterladen.
 2. Projekt in **Android Studio** öffnen.
 3. Gradle-Sync durchführen.

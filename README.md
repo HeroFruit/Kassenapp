@@ -2,6 +2,9 @@
 
 Eine moderne, effiziente und benutzerfreundliche Kassenanwendung für Android, entwickelt mit **Jetpack Compose** und **Material 3**.
 
+<img  height="500" alt="Screenshot_20261221-135257" src="https://github.com/user-attachments/assets/1b7ea98d-3628-40c2-90ca-71720ae4c383" /> <img height="500" alt="Screenshot_20261221-135317" src="https://github.com/user-attachments/assets/293264e7-a9a3-409f-889b-08136c43d5e6" />  <img height="500" alt="Screenshot_20261221-135328" src="https://github.com/user-attachments/assets/706a502f-7bb5-414d-a1ac-1a0341cef8a2" />
+
+
 ## 📝 Projektbeschreibung
 Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und einfachen Abwicklung von Verkäufen (z. B. für Kioske, Vereinsfeste, Kaffeeausschank oder Veranstaltungen) entwickelt wurde. Sie bietet eine intuitive Benutzeroberfläche zur schnellen Artikelauswahl, Warenkorbverwaltung mit Rückgeldrechner, Transaktionsspeicherung sowie zur Auswertung und zum Multiformat-Export von Verkaufsstatistiken.
 

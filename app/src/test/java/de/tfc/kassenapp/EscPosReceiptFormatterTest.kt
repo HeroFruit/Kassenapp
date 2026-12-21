@@ -136,6 +136,25 @@ class EscPosReceiptFormatterTest {
         }
     }
 
+    @Test
+    fun testCustomHeaderLines() {
+        val tz = TimeZone.getTimeZone("Europe/Berlin")
+        val items = listOf(
+            TransactionItem("Kaffee", 2.50, 1)
+        )
+        val lines = EscPosReceiptFormatter.buildReceiptTextLines(
+            orderNumber = 1,
+            items = items,
+            timestamp = 1700000000000L,
+            timeZone = tz,
+            headerLine1 = "MEIN KASSENVEREIN",
+            headerLine2 = "Sommerfest 2026"
+        )
+        assertTrue(lines.contains("MEIN KASSENVEREIN"))
+        assertTrue(lines.contains("Sommerfest 2026"))
+        org.junit.Assert.assertFalse(lines.contains(EscPosReceiptFormatter.DEFAULT_HEADER_LINE_1))
+    }
+
     private fun containsSequence(data: ByteArray, seq: ByteArray): Boolean {
         if (seq.isEmpty() || data.size < seq.size) return false
         for (i in 0..data.size - seq.size) {

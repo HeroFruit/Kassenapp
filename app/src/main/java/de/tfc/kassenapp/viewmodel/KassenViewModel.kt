@@ -69,6 +69,12 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var selectedPrinterAddress by mutableStateOf<String?>(null)
         private set
 
+    var receiptHeaderLine1 by mutableStateOf(EscPosReceiptFormatter.DEFAULT_HEADER_LINE_1)
+        private set
+
+    var receiptHeaderLine2 by mutableStateOf(EscPosReceiptFormatter.DEFAULT_HEADER_LINE_2)
+        private set
+
     var orderNumber by mutableIntStateOf(1)
         private set
 
@@ -110,6 +116,8 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         printerEnabled = prefs.getBoolean("printer_enabled", false)
         selectedPrinterName = prefs.getString("printer_name", null)
         selectedPrinterAddress = prefs.getString("printer_address", null)
+        receiptHeaderLine1 = prefs.getString("receipt_header_line_1", EscPosReceiptFormatter.DEFAULT_HEADER_LINE_1) ?: EscPosReceiptFormatter.DEFAULT_HEADER_LINE_1
+        receiptHeaderLine2 = prefs.getString("receipt_header_line_2", EscPosReceiptFormatter.DEFAULT_HEADER_LINE_2) ?: EscPosReceiptFormatter.DEFAULT_HEADER_LINE_2
         orderNumber = prefs.getInt("next_order_number", 1).coerceAtLeast(1)
     }
 
@@ -144,6 +152,16 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             pendingItemToAdd = null
             selectedDiningOption = null
         }
+    }
+
+    fun updateReceiptHeaderLine1(text: String) {
+        receiptHeaderLine1 = text
+        prefs.edit { putString("receipt_header_line_1", text) }
+    }
+
+    fun updateReceiptHeaderLine2(text: String) {
+        receiptHeaderLine2 = text
+        prefs.edit { putString("receipt_header_line_2", text) }
     }
 
     fun togglePrinterEnabled(enabled: Boolean) {
@@ -233,7 +251,9 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 val bytes = EscPosReceiptFormatter.buildReceiptBytes(
                     orderNumber = job.orderNumber,
                     items = job.items,
-                    timestamp = job.timestamp
+                    timestamp = job.timestamp,
+                    headerLine1 = receiptHeaderLine1,
+                    headerLine2 = receiptHeaderLine2
                 )
                 when (val result = bluetoothPrinter.printReceipt(address, bytes)) {
                     is PrintResult.Success -> {

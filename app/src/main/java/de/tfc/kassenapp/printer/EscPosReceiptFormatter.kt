@@ -18,8 +18,10 @@ object EscPosReceiptFormatter {
     const val LEFT_COL_MIN_WIDTH = 6
     const val DEFAULT_FEED_LINES = 5
 
-    const val HEADER_LINE_1 = "JUGENDFEUERWEHR"
-    const val HEADER_LINE_2 = "Abt. Zeutern"
+    const val DEFAULT_HEADER_LINE_1 = "JUGENDFEUERWEHR"
+    const val DEFAULT_HEADER_LINE_2 = "Abt. Zeutern"
+    const val HEADER_LINE_1 = DEFAULT_HEADER_LINE_1
+    const val HEADER_LINE_2 = DEFAULT_HEADER_LINE_2
     const val ORDER_TITLE = "BESTELLNUMMER"
     const val FOOTER_TEXT = "--- Vielen Dank! ---"
 
@@ -145,11 +147,13 @@ object EscPosReceiptFormatter {
         orderNumber: Int,
         items: List<TransactionItem>,
         timestamp: Long,
-        timeZone: TimeZone = TimeZone.getDefault()
+        timeZone: TimeZone = TimeZone.getDefault(),
+        headerLine1: String = DEFAULT_HEADER_LINE_1,
+        headerLine2: String = DEFAULT_HEADER_LINE_2
     ): List<String> {
         val lines = mutableListOf<String>()
-        lines.add(HEADER_LINE_1)
-        lines.add(HEADER_LINE_2)
+        if (headerLine1.isNotBlank()) lines.add(headerLine1)
+        if (headerLine2.isNotBlank()) lines.add(headerLine2)
         lines.add(SEPARATOR)
         lines.add(formatDateTimeLine(timestamp, timeZone))
         lines.add(SEPARATOR)
@@ -181,7 +185,9 @@ object EscPosReceiptFormatter {
         items: List<TransactionItem>,
         timestamp: Long,
         timeZone: TimeZone = TimeZone.getDefault(),
-        feedLines: Int = DEFAULT_FEED_LINES
+        feedLines: Int = DEFAULT_FEED_LINES,
+        headerLine1: String = DEFAULT_HEADER_LINE_1,
+        headerLine2: String = DEFAULT_HEADER_LINE_2
     ): ByteArray {
         val out = ByteArrayOutputStream()
 
@@ -199,8 +205,8 @@ object EscPosReceiptFormatter {
         out.write(CMD_ALIGN_CENTER)
         out.write(CMD_BOLD_ON)
         out.write(CMD_SIZE_DOUBLE)
-        writeLine(HEADER_LINE_1)
-        writeLine(HEADER_LINE_2)
+        if (headerLine1.isNotBlank()) writeLine(headerLine1)
+        if (headerLine2.isNotBlank()) writeLine(headerLine2)
 
         // Trennlinie + Datum & Uhrzeit (sekundengenau)
         out.write(CMD_SIZE_NORMAL)

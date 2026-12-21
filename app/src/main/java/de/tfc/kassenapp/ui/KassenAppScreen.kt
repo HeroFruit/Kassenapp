@@ -609,6 +609,7 @@ fun KassenAppScreen(
     var showClearStatisticsConfirm by rememberSaveable { mutableStateOf(false) }
     var showChangeCalculatorDialog by rememberSaveable { mutableStateOf(false) }
     var showPrinterSelectionDialog by rememberSaveable { mutableStateOf(false) }
+    var showReceiptHeaderDialog by rememberSaveable { mutableStateOf(false) }
     var showResetOrderNumberConfirm by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -773,6 +774,7 @@ fun KassenAppScreen(
             printerEnabled = viewModel.printerEnabled,
             selectedPrinterName = viewModel.selectedPrinterName,
             selectedPrinterAddress = viewModel.selectedPrinterAddress,
+            onEditReceiptHeaderClick = { showReceiptHeaderDialog = true },
             orderNumber = viewModel.orderNumber,
             onTogglePrinterEnabled = { enabled ->
                 viewModel.togglePrinterEnabled(enabled)
@@ -833,6 +835,19 @@ fun KassenAppScreen(
                 showPrinterSelectionDialog = false
             },
             onDismiss = { showPrinterSelectionDialog = false }
+        )
+    }
+
+    if (showReceiptHeaderDialog) {
+        ReceiptHeaderDialog(
+            initialHeaderLine1 = viewModel.receiptHeaderLine1,
+            initialHeaderLine2 = viewModel.receiptHeaderLine2,
+            onDismiss = { showReceiptHeaderDialog = false },
+            onConfirm = { line1, line2 ->
+                viewModel.updateReceiptHeaderLine1(line1)
+                viewModel.updateReceiptHeaderLine2(line2)
+                showReceiptHeaderDialog = false
+            }
         )
     }
 
@@ -1684,6 +1699,7 @@ fun SideMenuSheet(
     printerEnabled: Boolean,
     selectedPrinterName: String?,
     selectedPrinterAddress: String?,
+    onEditReceiptHeaderClick: () -> Unit,
     orderNumber: Int,
     onTogglePrinterEnabled: (Boolean) -> Unit,
     onSelectPrinterClick: () -> Unit,
@@ -2030,6 +2046,24 @@ fun SideMenuSheet(
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Letzten Bon nochmals drucken",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = onEditReceiptHeaderClick,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Bon-Kopfzeilen bearbeiten",
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -3839,4 +3873,59 @@ private fun PrinterDeviceRow(
             }
         }
     }
+}
+
+@Composable
+fun ReceiptHeaderDialog(
+    initialHeaderLine1: String,
+    initialHeaderLine2: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit
+) {
+    var line1 by remember { mutableStateOf(initialHeaderLine1) }
+    var line2 by remember { mutableStateOf(initialHeaderLine2) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = "Bon-Kopfzeilen bearbeiten", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Geben Sie die Kopfzeilen an, die oben auf jedem ausgedruckten Bon erscheinen.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = line1,
+                    onValueChange = { line1 = it },
+                    label = { Text("Kopfzeile 1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                OutlinedTextField(
+                    value = line2,
+                    onValueChange = { line2 = it },
+                    label = { Text("Kopfzeile 2") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onConfirm(line1, line2)
+                }
+            ) {
+                Text("Speichern", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss) {
+                Text("Abbrechen")
+            }
+        }
+    )
 }

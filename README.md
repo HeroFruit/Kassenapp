@@ -4,7 +4,7 @@ Eine moderne, effiziente und benutzerfreundliche Kassenanwendung für Android, e
 
 
 ## 📝 Projektbeschreibung
-Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und einfachen Abwicklung von Verkäufen (z. B. für Kioske, Vereinsfeste, Kaffeeausschank oder Veranstaltungen) entwickelt wurde. Sie bietet eine intuitive Benutzeroberfläche zur schnellen Artikelauswahl, Warenkorbverwaltung mit Rückgeldrechner, Transaktionsspeicherung sowie zur Auswertung und zum Multiformat-Export von Verkaufsstatistiken.
+Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und einfachen Abwicklung von Verkäufen (z. B. Kaffeeausschank oder Kinder-Veranstaltungen) entwickelt wurde. Sie bietet eine intuitive Benutzeroberfläche zur schnellen Artikelauswahl, Warenkorbverwaltung mit Rückgeldrechner.
 
 ---
 
@@ -30,29 +30,18 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
     *   *Portrait (Vertikal)*: Artikel-Grid oben, Warenkorb unten in voller Bildschirmbreite.
     *   *Landscape (Horizontal)*: Nebeneinanderliegendes 2/3 (Grid) zu 1/3 (Warenkorb) Layout.
     *   *Rückgeldrechner*: Zweispaltiges Layout im Querformat (Geld-Kacheln links, Beträge & Checkout rechts).
-*   **Rotationsschutz:** Beim Drehen des Smartphones bleiben geöffnete Fenster (Rückgeldrechner, Statistik, Menü, Dialoge) erhalten und passen ihr Layout nahtlos an.
+*   **Rotationsschutz:** Beim Drehen des Smartphones bleiben geöffnete Fenster (Rückgeldrechner, Menü, Dialoge) erhalten und passen ihr Layout nahtlos an.
 *   **Display wach halten (Keep Screen On):** Verhindert das automatische Sperren/Dunkelwerden des Bildschirms, solange die Kassenapp aktiv genutzt wird.
 
-### 4. Vollbild-Statistik, Tagesbearbeitung & Export
-*   **Tagesstatistik:** Vollbildfenster mit Gesamteinnahmen und automatischer Gruppierung der Verkäufe nach Datum (neueste Tage zuerst).
-*   **Tagesdaten bearbeiten & löschen (Langes Drücken):**
-    *   *Tag löschen*: Entfernt nach Bestätigungsabfrage alle Verkäufe eines einzelnen Tages aus der Statistik.
-    *   *Tag bearbeiten*: Anpassen der verkauften Mengen pro Artikel oder nachträgliches Hinzufügen weiterer Datenbank-Artikel (`+ Artikel hinzufügen`).
-*   **Echtzeit-Aktualisierung:** Änderungen in der Statistik werden sofort beim Speichern oder Löschen reflektiert.
-*   **Export in den Download-Ordner:** Per Klick auf den **„Export“**-Button im Statistik-Header kann die Statistik direkt im Android **Download-Ordner** abgelegt werden:
-    *   📄 **PDF-Dokument (`.pdf`)**: A4-formatiertes PDF-Dokument mit Tabelle und Einnahmen.
-    *   📊 **Excel-Tabelle (`.csv`)**: UTF-8 BOM-kodierte CSV-Datei zur direkten Weiterverarbeitung in Microsoft Excel oder Google Sheets.
-    *   💾 **Native Datenbank (`.json`)**: JSON-Export aller Statistikdaten.
-*   **Statistik-Datenbank leeren:** Vollflächig roter Button im Seitenmenü mit Sicherheitsbestätigung.
 
-### 5. Seitenmenü & Personalisierung
+### 4. Seitenmenü & Personalisierung
 *   **Gegliederte Untermenüs:** Übersichtliche Unterteilung aller Einstellungen im Seitenmenü in ausklappbare Kategorien (*Layout/Design*, *Bondrucker*, *Datenbank*).
 *   **Erscheinungsbild:** Umschalten zwischen **Hell (Light Mode)**, **Dunkel (Dark Mode)** und **Systemstandard**.
 *   **UI-Skalierung:** Stufenloser Slider von **1,0x bis 2,0x** in 0,1-Schritten zur Skalierung der gesamten Benutzeroberfläche.
 *   **Artikelquadrat-Skalierung:** Eigener Slider von **1,0x bis 2,0x** in 0,1-Schritten.
 *   **Warenkorbgröße-Skalierung:** Eigener Slider von **1,0x bis 2,0x** in 0,1-Schritten zur individuellen Breitenanpassung des Warenkorbs.
 
-### 6. Bluetooth ESC/POS Bondrucker & Bon-Verwaltung
+### 5. Bluetooth ESC/POS Bondrucker & Bon-Verwaltung
 *   **ESC/POS Bondrucker-Unterstützung:** Nahtlose Anbindung von Bluetooth-Thermodruckern zur Warenausgabe und Bon-Erstellung.
 *   **Bluetooth-Gerätesuche & Auswahldialog:** Integrierter Auswahldialog zur automatischen Suche und Kopplung verfügbarer Bluetooth-Drucker.
 *   **Automatischer Bon-Druck:** Bei aktiviertem Drucker wird beim Kassierabschluss (*„Nächster Kunde“*) automatisch ein formatierter Kassenbon gedruckt.
@@ -68,7 +57,6 @@ Kassenapp ist eine Android-basierte Anwendung, die speziell zur schnellen und ei
 *   **Datenpersistenz:** Lokale Datenspeicherung über `SharedPreferences` und `JSON`-Serialisierung.
 *   **State-Retention:** Kaskadierender Rotationsschutz via `rememberSaveable` und Android-Config-Changes.
 *   **Bluetooth & Bondrucker:** Native Bluetooth-SPP Anbindung mit ESC/POS-Formatierung für Thermodrucker.
-*   **PDF & Datei-Export:** Native Android `PdfDocument` & `MediaStore` Integration ohne schwere Drittanbieter-Bibliotheken.
 *   **App-Icon:** Eigenes vektorbasiertes Adaptive Icon im grünen Verlauf.
 *   **Min SDK:** API 27 (Android 8.1) | **Target SDK:** API 37 (Android 15/16).
 

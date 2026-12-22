@@ -22,7 +22,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -55,7 +54,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
-import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Bluetooth
@@ -71,10 +69,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Percent
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Print
-import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Storage
@@ -143,7 +139,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
-import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.printer.BluetoothEscPosPrinter
@@ -1439,21 +1434,21 @@ fun SideMenuSheet(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // 1. "Statistik anzeigen"
-                        item {
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onOpenStatistics()
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                            ) {
-                                Icon(Icons.Default.BarChart, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
-                            }
-                        }
+//                        item {
+//                            Button(
+//                                onClick = {
+//                                    onDismiss()
+//                                    onOpenStatistics()
+//                                },
+//                                modifier = Modifier
+//                                    .fillMaxWidth()
+//                                    .height(48.dp)
+//                            ) {
+//                                Icon(Icons.Default.BarChart, contentDescription = null)
+//                                Spacer(modifier = Modifier.width(8.dp))
+//                                Text("Statistik anzeigen", fontWeight = FontWeight.Bold)
+//                            }
+//                        }
 
                         // 2. Layout/Design
                         item {
@@ -1742,23 +1737,23 @@ fun SideMenuSheet(
                                 Text("Artikel leeren", fontWeight = FontWeight.Bold)
                             }
 
-                            Button(
-                                onClick = {
-                                    onDismiss()
-                                    onClearStatisticsClick()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = RedButtonColor,
-                                    contentColor = RedButtonTextColor
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                            ) {
-                                Icon(Icons.Default.DeleteSweep, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Statistik leeren", fontWeight = FontWeight.Bold)
-                            }
+//                            Button(
+//                                onClick = {
+//                                    onDismiss()
+//                                    onClearStatisticsClick()
+//                                },
+//                                colors = ButtonDefaults.buttonColors(
+//                                    containerColor = RedButtonColor,
+//                                    contentColor = RedButtonTextColor
+//                                ),
+//                                modifier = Modifier
+//                                    .fillMaxWidth()
+//                                    .height(44.dp)
+//                            ) {
+//                                Icon(Icons.Default.DeleteSweep, contentDescription = null)
+//                                Spacer(modifier = Modifier.width(8.dp))
+//                                Text("Statistik leeren", fontWeight = FontWeight.Bold)
+//                            }
                         }
                     }
                 }

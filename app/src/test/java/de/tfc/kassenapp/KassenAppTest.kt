@@ -2,7 +2,6 @@ package de.tfc.kassenapp
 
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
-import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.model.TransactionItem
 import de.tfc.kassenapp.ui.formatPrice

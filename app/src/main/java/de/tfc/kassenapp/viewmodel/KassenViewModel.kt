@@ -13,7 +13,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import de.tfc.kassenapp.model.CartItem
 import de.tfc.kassenapp.model.CatalogItem
-import de.tfc.kassenapp.model.DiningOption
 import de.tfc.kassenapp.model.ThemeMode
 import de.tfc.kassenapp.model.Transaction
 import de.tfc.kassenapp.model.TransactionItem
@@ -303,12 +302,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                     val timestamp = obj.getLong("timestamp")
                     val totalAmount = obj.getDouble("totalAmount")
 
-                    val diningOptStr = if (obj.has("diningOption")) obj.getString("diningOption") else DiningOption.NO_VAT.name
-                    val diningOpt = try {
-                        DiningOption.valueOf(diningOptStr)
-                    } catch (e: Exception) {
-                        DiningOption.NO_VAT
-                    }
 
                     val orderNumberVal = if (obj.has("orderNumber")) obj.getInt("orderNumber") else 1
 
@@ -331,7 +324,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                             timestamp = timestamp,
                             items = txItems,
                             totalAmount = totalAmount,
-                            diningOption = diningOpt,
                             orderNumber = orderNumberVal
                         )
                     )
@@ -354,7 +346,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                 obj.put("id", tx.id)
                 obj.put("timestamp", tx.timestamp)
                 obj.put("totalAmount", tx.totalAmount)
-                obj.put("diningOption", tx.diningOption.name)
                 obj.put("orderNumber", tx.orderNumber)
 
                 val itemsArr = JSONArray()
@@ -394,12 +385,10 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         val newTransaction = Transaction(
             timestamp = now,
             items = txItems,
-            totalAmount = totalPrice,
-            diningOption = DiningOption.NO_VAT,
-            orderNumber = currentOrderNumber
+            totalAmount = totalPrice
         )
 
-        transactions.add(0, newTransaction)
+//        transactions.add(0, newTransaction)
         saveTransactions()
         cartItems.clear()
 
@@ -474,7 +463,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                     timestamp = sampleTimestamp,
                     items = txItems,
                     totalAmount = txItems.sumOf { it.price * it.quantity },
-                    diningOption = DiningOption.NO_VAT
                 )
             )
         }
@@ -513,9 +501,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         cartItems.removeAll { it.item.id == cartItem.item.id }
     }
 
-    fun clearCart() {
-        cartItems.clear()
-    }
 
     fun addCatalogItem(name: String, price: Double) {
         catalogItems.add(CatalogItem(name = name, price = price))

@@ -46,7 +46,7 @@ class KassenAppTest {
         val items = listOf(
             TransactionItem(name = "Wasser", price = 1.50, quantity = 2)
         )
-        val tx = Transaction(items = items, totalAmount = 3.00, diningOption = DiningOption.NO_VAT)
+        val tx = Transaction(items = items, totalAmount = 3.00,)
 
         assertEquals(1, tx.items.size)
         assertEquals(3.00, tx.totalAmount, 0.001)

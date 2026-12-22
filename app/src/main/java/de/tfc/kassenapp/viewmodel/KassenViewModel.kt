@@ -48,18 +48,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
     var cartSizeScale by mutableFloatStateOf(1.0f)
         private set
 
-    var showVatOverlayEnabled by mutableStateOf(true)
-        private set
-
-    var selectedDiningOption by mutableStateOf<DiningOption?>(null)
-        private set
-
-    var isVatOverlayVisible by mutableStateOf(false)
-        private set
-
-    var pendingItemToAdd by mutableStateOf<CatalogItem?>(null)
-        private set
-
     var printerEnabled by mutableStateOf(false)
         private set
 
@@ -112,7 +100,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         uiScale = prefs.getFloat("ui_scale", 1.0f)
         articleSquareScale = prefs.getFloat("article_square_scale", 1.0f)
         cartSizeScale = prefs.getFloat("cart_size_scale", 1.0f)
-        showVatOverlayEnabled = prefs.getBoolean("vat_overlay_enabled", true)
         printerEnabled = prefs.getBoolean("printer_enabled", false)
         selectedPrinterName = prefs.getString("printer_name", null)
         selectedPrinterAddress = prefs.getString("printer_address", null)
@@ -142,16 +129,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         val rounded = ((scale * 10f).roundToInt() / 10f).coerceIn(1.0f, 2.0f)
         cartSizeScale = rounded
         prefs.edit { putFloat("cart_size_scale", rounded) }
-    }
-
-    fun toggleVatOverlayEnabled(enabled: Boolean) {
-        showVatOverlayEnabled = enabled
-        prefs.edit { putBoolean("vat_overlay_enabled", enabled) }
-        if (!enabled) {
-            isVatOverlayVisible = false
-            pendingItemToAdd = null
-            selectedDiningOption = null
-        }
     }
 
     fun updateReceiptHeaderLine1(text: String) {
@@ -272,24 +249,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun selectDiningOption(option: DiningOption) {
-        selectedDiningOption = option
-        isVatOverlayVisible = false
-        pendingItemToAdd?.let { item ->
-            performAddToCart(item)
-            pendingItemToAdd = null
-        }
-    }
-
-    fun openVatOverlay() {
-        isVatOverlayVisible = true
-    }
-
-    fun closeVatOverlay() {
-        isVatOverlayVisible = false
-        pendingItemToAdd = null
-    }
-
     private fun loadCatalog() {
         val savedJson = prefs.getString("catalog_items", null)
         if (!savedJson.isNullOrEmpty()) {
@@ -344,11 +303,11 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
                     val timestamp = obj.getLong("timestamp")
                     val totalAmount = obj.getDouble("totalAmount")
 
-                    val diningOptStr = if (obj.has("diningOption")) obj.getString("diningOption") else DiningOption.IN_HOUSE.name
+                    val diningOptStr = if (obj.has("diningOption")) obj.getString("diningOption") else DiningOption.NO_VAT.name
                     val diningOpt = try {
                         DiningOption.valueOf(diningOptStr)
                     } catch (e: Exception) {
-                        DiningOption.IN_HOUSE
+                        DiningOption.NO_VAT
                     }
 
                     val orderNumberVal = if (obj.has("orderNumber")) obj.getInt("orderNumber") else 1
@@ -427,12 +386,6 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             )
         }
 
-        val diningOpt = if (showVatOverlayEnabled) {
-            selectedDiningOption ?: DiningOption.IN_HOUSE
-        } else {
-            DiningOption.NO_VAT
-        }
-
         val now = System.currentTimeMillis()
         val currentOrderNumber = orderNumber
         orderNumber = currentOrderNumber + 1
@@ -442,7 +395,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             timestamp = now,
             items = txItems,
             totalAmount = totalPrice,
-            diningOption = diningOpt,
+            diningOption = DiningOption.NO_VAT,
             orderNumber = currentOrderNumber
         )
 
@@ -490,9 +443,7 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
 
     fun updateDayArticlesInStatistics(
         dateString: String,
-        inHouseArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
-        takeawayArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
-        noVatArticles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
+        articles: List<de.tfc.kassenapp.ui.DailyArticleSummary>
     ) {
         val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.GERMAN)
 
@@ -507,48 +458,33 @@ class KassenViewModel(application: Application) : AndroidViewModel(application) 
             dateFormat.format(java.util.Date(tx.timestamp)) == dateString
         }
 
-        fun addCategoryTransaction(
-            articles: List<de.tfc.kassenapp.ui.DailyArticleSummary>,
-            timestampOffset: Long,
-            option: DiningOption
-        ) {
-            val txItems = articles.map {
-                val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
-                TransactionItem(
-                    name = it.articleName,
-                    price = unitPrice,
-                    quantity = it.totalQuantity
-                )
-            }.filter { it.quantity > 0 }
+        val txItems = articles.map {
+            val unitPrice = if (it.totalQuantity > 0) it.totalRevenue / it.totalQuantity else 0.0
+            TransactionItem(
+                name = it.articleName,
+                price = unitPrice,
+                quantity = it.totalQuantity
+            )
+        }.filter { it.quantity > 0 }
 
-            if (txItems.isNotEmpty()) {
-                transactions.add(
-                    0,
-                    Transaction(
-                        timestamp = sampleTimestamp + timestampOffset,
-                        items = txItems,
-                        totalAmount = txItems.sumOf { it.price * it.quantity },
-                        diningOption = option
-                    )
+        if (txItems.isNotEmpty()) {
+            transactions.add(
+                0,
+                Transaction(
+                    timestamp = sampleTimestamp,
+                    items = txItems,
+                    totalAmount = txItems.sumOf { it.price * it.quantity },
+                    diningOption = DiningOption.NO_VAT
                 )
-            }
+            )
         }
-
-        addCategoryTransaction(inHouseArticles, 0L, DiningOption.IN_HOUSE)
-        addCategoryTransaction(takeawayArticles, 1000L, DiningOption.TAKEAWAY)
-        addCategoryTransaction(noVatArticles, 2000L, DiningOption.NO_VAT)
 
         transactions.sortByDescending { it.timestamp }
         saveTransactions()
     }
 
     fun addToCart(item: CatalogItem) {
-        if (showVatOverlayEnabled && selectedDiningOption == null) {
-            pendingItemToAdd = item
-            isVatOverlayVisible = true
-        } else {
-            performAddToCart(item)
-        }
+        performAddToCart(item)
     }
 
     private fun performAddToCart(item: CatalogItem) {
